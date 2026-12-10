@@ -4,7 +4,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CalendarRole, SharedCalendar } from './types';
 
-const KEY = 'oneaday:shared-calendars:v1';
+const KEY = 'tintol:shared-calendars:v1';
 
 const ROLES: CalendarRole[] = ['소유자', '편집자', '보기 전용'];
 

@@ -1,4 +1,4 @@
-# 오늘결 — 스토어 제출 체크리스트
+# 틴톨 — 스토어 제출 체크리스트
 
 > 코드·설정은 프로젝트에 포함 완료. **샌드박스에서 불가한 항목(④⑤)은 사용자 실행 필요.**
 > 완료 기준: 각 항목의 "확인 방법"을 통과하면 체크.
@@ -13,8 +13,8 @@
 
 ## ② 프로젝트 설정 (프로젝트에 포함 — 확인만)
 
-- [x] 앱 이름: 오늘결 (`app.json` name)
-- [x] 번들 ID: `com.oneaday.app` (iOS bundleIdentifier / Android package)
+- [x] 앱 이름: 틴톨 (`app.json` name)
+- [x] 번들 ID: `com.tintol.app` (iOS bundleIdentifier / Android package)
 - [x] 알림 권한 설정: `expo-notifications` 플러그인 + Android `POST_NOTIFICATIONS`
 - [x] EAS 빌드 프로필: `eas.json` (production, autoIncrement)
 - [x] 빌드 스크립트: `scripts/build-stores.sh`

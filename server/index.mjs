@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 오늘결 개발용 동기화 서버 — 의존성 없는 단일 파일 (node:http)
+// 틴톨 개발용 동기화 서버 — 의존성 없는 단일 파일 (node:http)
 // 엔드포인트:
 //   POST   /auth/signup  {email, password} → {token, email}
 //   POST   /auth/login   {email, password} → {token, email}
@@ -117,4 +117,4 @@ const server = createServer(async (req, res) => {
   json(res, 404, { error: 'not found' });
 });
 
-server.listen(PORT, () => console.log(`[oneaday-server] listening on :${PORT}`));
+server.listen(PORT, () => console.log(`[tintol-server] listening on :${PORT}`));

@@ -4,7 +4,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Event, HistoryEntry, SharedCalendar } from './types';
 
-const AUTH_KEY = 'oneaday:auth:v1';
+const AUTH_KEY = 'tintol:auth:v1';
 const API = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:8790';
 
 export interface AuthInfo {

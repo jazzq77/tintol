@@ -3,7 +3,7 @@
 // 웹에서는 AsyncStorage가 localStorage로 매핑됨.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const KEY = 'oneaday:recent-locations:v1';
+const KEY = 'tintol:recent-locations:v1';
 
 export async function loadRecentLocations(): Promise<string[]> {
   try {

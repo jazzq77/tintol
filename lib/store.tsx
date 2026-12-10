@@ -1,4 +1,4 @@
-// 오늘결 상태 레이어 — mock 데이터 + React Context (스펙 §5 데이터 모델)
+// 틴톨 상태 레이어 — mock 데이터 + React Context (스펙 §5 데이터 모델)
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { applyUpdate, applyDelete, applyUndo, isOccurrenceOn } from './repeat-ops';
 import { Event, HistoryEntry, LastDeletedInfo, RepeatRule, RepeatScope, SharedCalendar, ToastKind, CalendarRole } from './types';

@@ -1,4 +1,4 @@
-// 오늘결 공통 컴포넌트 — 스펙 §3 (C-01~C-19 중 SCR-01~19 범위)
+// 틴톨 공통 컴포넌트 — 스펙 §3 (C-01~C-19 중 SCR-01~19 범위)
 import React, { useEffect } from 'react';
 import { useRouter } from 'expo-router';
 import {

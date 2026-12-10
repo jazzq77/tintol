@@ -66,8 +66,8 @@ const SCENARIOS = [
 
 const seedExpr = (sc) =>
   '(() => {' +
-  "localStorage.setItem('oneaday:shared-calendars:v1', " + JSON.stringify(CALS) + ');' +
-  "localStorage.setItem('oneaday:events:v1', " + JSON.stringify(JSON.stringify(sc.events)) + ');' +
+  "localStorage.setItem('tintol:shared-calendars:v1', " + JSON.stringify(CALS) + ');' +
+  "localStorage.setItem('tintol:events:v1', " + JSON.stringify(JSON.stringify(sc.events)) + ');' +
   "return 'SEEDED'; })()";
 
 const clickExpr = (title) =>

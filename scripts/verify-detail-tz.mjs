@@ -17,12 +17,12 @@ const OUT_DIR = resolve(argOf('--out', '-o', process.env.SHOT_DIR || 'agent-runs
 mkdirSync(OUT_DIR, { recursive: true });
 
 const SEED = `
-localStorage.setItem('oneaday:shared-calendars:v1', JSON.stringify([
+localStorage.setItem('tintol:shared-calendars:v1', JSON.stringify([
   { name: '가족 캘린더', members: 3, role: '소유자' },
   { id: 'cal-team-gajung', name: '가족 캘린더', members: 2, role: '편집자' },
   { id: 'cal-work', name: '회사 캘린더', members: 6, role: '편집자' },
 ]));
-localStorage.setItem('oneaday:events:v1', JSON.stringify([
+localStorage.setItem('tintol:events:v1', JSON.stringify([
   { id: 'e-legacy-1', title: '공유·X 일정', date: '2026-12-14', start: '09:00', end: '10:00', allDay: false, timezone: '서울', repeat: '없음', reminder: '없음', calendar: '공유·가족' },
   { id: 'e-legacy-4', title: '사라진 캘 일정', date: '2026-12-14', start: '16:00', end: '17:00', allDay: false, timezone: '서울', repeat: '없음', reminder: '없음', calendar: '공유·없는캘' },
 ]));

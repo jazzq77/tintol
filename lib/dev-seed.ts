@@ -2,15 +2,15 @@
 // calendarId 마이그레이션 로직을 실제 앱에서 검증하게 한다. __DEV__에서만 사용.
 //
 // 실제 키·스키마 기준 (lib/event-storage.ts / lib/calendar-storage.ts):
-// - 이벤트 키: 'oneaday:events:v1' — 구형 항목은 calendarId 없이 calendar(이름 문자열)만 가짐
-// - 캘린더 키: 'oneaday:shared-calendars:v1' — 구형 항목은 id 없이 name/members/role만 가짐
+// - 이벤트 키: 'tintol:events:v1' — 구형 항목은 calendarId 없이 calendar(이름 문자열)만 가짐
+// - 캘린더 키: 'tintol:shared-calendars:v1' — 구형 항목은 id 없이 name/members/role만 가짐
 // 읽기 시점에 sanitize가 id를 파생하고, migrateLegacyCalendarName이 이름→id를 매핑한다.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export const EVENTS_KEY = 'oneaday:events:v1';
-export const CALENDARS_KEY = 'oneaday:shared-calendars:v1';
-export const HISTORIES_KEY = 'oneaday:histories:v1';
-export const RECENT_LOCATIONS_KEY = 'oneaday:recent-locations:v1';
+export const EVENTS_KEY = 'tintol:events:v1';
+export const CALENDARS_KEY = 'tintol:shared-calendars:v1';
+export const HISTORIES_KEY = 'tintol:histories:v1';
+export const RECENT_LOCATIONS_KEY = 'tintol:recent-locations:v1';
 
 const ALL_KEYS = [EVENTS_KEY, CALENDARS_KEY, HISTORIES_KEY, RECENT_LOCATIONS_KEY];
 
@@ -104,6 +104,6 @@ export async function clearOneadayStorage(): Promise<void> {
 export async function dumpOneadayStorage(): Promise<void> {
   for (const k of ALL_KEYS) {
     const raw = await AsyncStorage.getItem(k);
-    console.log(`[oneaday] ${k} =`, raw ? raw : '(없음)');
+    console.log(`[tintol] ${k} =`, raw ? raw : '(없음)');
   }
 }

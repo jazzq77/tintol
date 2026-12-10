@@ -1,14 +1,17 @@
 {
   "expo": {
-    "name": "오늘결",
-    "slug": "oneaday",
+    "name": "TinTol",
+    "slug": "tintol",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.oneaday.app"
+      "bundleIdentifier": "com.tintol.app",
+      "infoPlist": {
+        "CFBundleAllowMixedLocalizations": true
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -18,7 +21,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.oneaday.app",
+      "package": "com.tintol.app",
       "permissions": [
         "POST_NOTIFICATIONS"
       ]
@@ -34,6 +37,10 @@
           "color": "#23374a"
         }
       ]
-    ]
+    ],
+    "scheme": "tintol",
+    "locales": {
+      "ko": "./locales/ko.json"
+    }
   }
 }

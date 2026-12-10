@@ -4,7 +4,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { HistoryEntry } from './types';
 
-const KEY = 'oneaday:histories:v1';
+const KEY = 'tintol:histories:v1';
 type HistoryMap = Record<string, HistoryEntry[]>;
 
 // 항목 검증: 필수 필드(title, year) 누락 시 폐기, 나머지는 기본값 보정

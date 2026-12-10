@@ -13,7 +13,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 
 // 1) repeat-ops.ts + 의존(types/tokens) 임시 컴파일
-const tmp = mkdtempSync(join(tmpdir(), 'oneaday-repeat-ops-'));
+const tmp = mkdtempSync(join(tmpdir(), 'tintol-repeat-ops-'));
 const c = spawnSync('npx', ['tsc', 'lib/repeat-ops.ts', 'lib/types.ts', 'lib/tokens.ts',
   '--outDir', tmp, '--module', 'commonjs', '--target', 'es2020',
   '--esModuleInterop', '--skipLibCheck', '--ignoreConfig'],

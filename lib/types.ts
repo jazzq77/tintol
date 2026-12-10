@@ -1,4 +1,4 @@
-// 오늘결 데이터 모델 — 개발 명세서 §5 (Event / HistoryEntry / 화면 상태값)
+// 틴톨 데이터 모델 — 개발 명세서 §5 (Event / HistoryEntry / 화면 상태값)
 export type RepeatRule = '없음' | '매일' | '매주' | '매주 월요일' | '매월' | '매년';
 
 // SCR-22 반복 일정 적용 범위

@@ -7,7 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Event, RepeatRule, SharedCalendar } from './types';
 import { PERSONAL_CAL_ID, migrateLegacyCalendarName } from './calendars';
 
-const KEY = 'oneaday:events:v1';
+const KEY = 'tintol:events:v1';
 
 // 저장된 데이터의 필수 필드를 검증해 손상 항목 제거 (필드 일부 누락은 기본값으로 보정)
 function sanitize(raw: unknown, cals: SharedCalendar[]): Event | null {

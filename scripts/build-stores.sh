@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 오늘결 스토어 바이너리 빌드 스크립트 — EAS Build 사용
+# 틴톨 스토어 바이너리 빌드 스크립트 — EAS Build 사용
 # 사전 조건 (샌드박스에서 불가 — 사용자 실행 필요):
 #   1) eas-cli 설치:          npm i -g eas-cli
 #   2) Expo 계정 로그인:      eas login
