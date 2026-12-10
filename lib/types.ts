@@ -1,0 +1,57 @@
+// 오늘결 데이터 모델 — 개발 명세서 §5 (Event / HistoryEntry / 화면 상태값)
+export type RepeatRule = '없음' | '매일' | '매주' | '매주 월요일' | '매월' | '매년';
+
+// SCR-22 반복 일정 적용 범위
+export type RepeatScope = 'THIS_ONLY' | 'THIS_AND_AFTER' | 'ALL';
+
+// SCR-23 공유 캘린더 권한
+export type CalendarRole = '소유자' | '편집자' | '보기 전용';
+export interface SharedCalendar {
+  id: string; // 저장·액션용 고유 식별자 (이름 변경에도 유지)
+  name: string;
+  members: number;
+  role: CalendarRole;
+}
+
+export interface Event {
+  id: string;
+  title: string; // 필수
+  date: string; // YYYY-MM-DD
+  start: string; // HH:mm
+  end: string; // HH:mm
+  allDay: boolean;
+  timezone: string; // 기본 서울
+  repeat: RepeatRule;
+  reminder: string; // 없음 | ...
+  calendarId: string; // 개인='personal' 또는 공유 캘린더 id (이름은 표시 시 조회)
+  location?: string;
+  memo?: string;
+  endDate?: string; // 종료 날짜 (다일 일정, 기본=date)
+  weekday?: number; // repeat='매주'일 때 요일 (0=일 … 6=토)
+  repeatUntil?: string; // 반복 종료 조건 (YYYY-MM-DD, 없으면 종료 없음)
+}
+
+export interface HistoryEntry {
+  year: number;
+  label: string; // 상대 라벨 (예: 1년 전)
+  time: string; // HH:mm 또는 '종일'
+  title: string;
+  calendar: string;
+}
+
+export type ToastKind = 'saved' | 'deleted' | 'restored';
+
+export interface ToastState {
+  kind: ToastKind;
+}
+
+export interface LastDeleted {
+  event: Event;
+}
+
+// SCR-20: 편집 중 저장하지 않은 변경 (field, from, to)
+export interface PendingChange {
+  field: string;
+  from: string;
+  to: string;
+}
