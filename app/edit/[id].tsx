@@ -18,7 +18,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 
 export default function EditScreen() {
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, occ } = useLocalSearchParams<{ id: string; occ?: string }>();
   const store = useStore();
   const event = store.events.find((e) => e.id === id);
 
@@ -51,6 +51,7 @@ export default function EditScreen() {
         params: {
           intent: 'save',
           id: event.id,
+          ...(occ ? { occ } : {}),
           title: fields.title ?? '',
           allDay: fields.allDay ? '1' : '0',
           date: fields.date ?? event.date,

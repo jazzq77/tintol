@@ -44,6 +44,7 @@ function sanitize(raw: unknown, cals: SharedCalendar[]): Event | null {
     endDate: typeof r.endDate === 'string' ? r.endDate : undefined,
     weekday: typeof r.weekday === 'number' ? r.weekday : undefined,
     repeatUntil: typeof r.repeatUntil === 'string' ? r.repeatUntil : undefined,
+    exDates: Array.isArray(r.exDates) ? r.exDates.filter((x): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x)) : undefined,
   };
 }
 

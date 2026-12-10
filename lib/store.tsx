@@ -1,6 +1,7 @@
 // 오늘결 상태 레이어 — mock 데이터 + React Context (스펙 §5 데이터 모델)
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Event, HistoryEntry, RepeatRule, RepeatScope, SharedCalendar, ToastKind, CalendarRole } from './types';
+import { applyUpdate, applyDelete, applyUndo, isOccurrenceOn } from './repeat-ops';
+import { Event, HistoryEntry, LastDeletedInfo, RepeatRule, RepeatScope, SharedCalendar, ToastKind, CalendarRole } from './types';
 import { loadRecentLocations, saveRecentLocations } from './recent-locations';
 import { loadEvents, saveEvents } from './event-storage';
 import { loadHistories, saveHistories } from './history-storage';
@@ -20,7 +21,7 @@ interface StoreValue {
   clearHistory(date: string): void;
   selectedDate: string;
   toast: ToastInfo | null;
-  lastDeleted: Event | null;
+  lastDeleted: LastDeletedInfo | null;
   restoredId: string | null;
   showBadge: boolean;
   scope: RepeatScope | null;
@@ -34,8 +35,8 @@ interface StoreValue {
   addRecentLocation(loc: string): void;
   setDate(d: string): void;
   addEvent(e: Omit<Event, 'id'>): void;
-  updateEvent(id: string, patch: Partial<Omit<Event, 'id'>>, scope?: RepeatScope): void;
-  deleteEvent(id: string, scope?: RepeatScope): void;
+  updateEvent(id: string, patch: Partial<Omit<Event, 'id'>>, scope?: RepeatScope, occDate?: string): void;
+  deleteEvent(id: string, scope?: RepeatScope, occDate?: string): void;
   undoDelete(): void;
   clearToast(): void;
   clearBadge(): void;
@@ -122,7 +123,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [histories, setHistories] = useState<Record<string, HistoryEntry[]>>(SEED_HISTORIES);
   const [selectedDate, setSelectedDate] = useState(DEMO_DATE);
   const [toast, setToast] = useState<ToastInfo | null>(null);
-  const [lastDeleted, setLastDeleted] = useState<Event | null>(null);
+  const [lastDeleted, setLastDeleted] = useState<LastDeletedInfo | null>(null);
   const [restoredId, setRestoredId] = useState<string | null>(null);
   const [recentLocations, setRecentLocations] = useState<string[]>([
     '강남 사무실 4층 회의실',
@@ -305,17 +306,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateEvent = useCallback(
-    (id: string, patch: Partial<Omit<Event, 'id'>>, scope?: RepeatScope) => {
+    (id: string, patch: Partial<Omit<Event, 'id'>>, scope?: RepeatScope, occDate?: string) => {
       setEvents((prev) => {
-        const next = sortEvents(
-          prev.map((ev) => {
-            if (ev.id !== id) return ev;
-            const n = { ...ev, ...patch };
-            // SCR-22 '이번만': 이번 회차를 단일 일정으로 전환 (데모: 반복 해제)
-            if (scope === 'THIS_ONLY') return { ...n, repeat: '없음' as RepeatRule, weekday: undefined, repeatUntil: undefined };
-            return n;
-          })
-        );
+        const target = prev.find((ev) => ev.id === id);
+        if (!target) return prev;
+        // SCR-22 회차 연산: 이번만(분리)/이번 이후·전체(시리즈 수정) — lib/repeat-ops.ts
+        const op = applyUpdate(target, patch, scope, `e-${Date.now()}-one`, occDate);
+        let next = prev.map((ev) => (ev.id === id ? op.series ?? ev : ev));
+        if (op.series === null) next = next.filter((ev) => ev.id !== id);
+        if (op.splitSingle) next.push(op.splitSingle);
+        next = sortEvents(next);
         persistEvents(next);
         return next;
       });
@@ -325,12 +325,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const deleteEvent = useCallback(
-    (id: string, _scope?: RepeatScope) => {
+    (id: string, scope?: RepeatScope, occDate?: string) => {
       setEvents((prev) => {
         const target = prev.find((ev) => ev.id === id);
-        if (target) setLastDeleted(target);
-        // 데모: 반복 시리즈를 1개 레코드로 저장하므로 세 범위 모두 이 레코드를 삭제 (실행취소로 복원)
-        const next = prev.filter((ev) => ev.id !== id);
+        if (!target) return prev;
+        // SCR-22 회차 연산: 이번만(exDate)/이번 이후(repeatUntil 종료)/전체(레코드 삭제)
+        const op = applyDelete(target, scope, occDate);
+        setLastDeleted({ event: target, excludedDate: op.excludedDate ?? undefined });
+        let next: Event[];
+        if (op.excludedDate) {
+          // 이번만 삭제 — 시리즈는 유지, 이번 회차만 제외
+          next = prev.map((ev) => (ev.id === id ? { ...ev, exDates: [...(ev.exDates ?? []), op.excludedDate!] } : ev));
+        } else {
+          next = op.series === null ? prev.filter((ev) => ev.id !== id) : prev.map((ev) => (ev.id === id ? op.series! : ev));
+        }
+        next = sortEvents(next);
         persistEvents(next);
         return next;
       });
@@ -343,12 +352,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setLastDeleted((deleted) => {
       if (deleted) {
         setEvents((prev) => {
-          if (prev.some((ev) => ev.id === deleted.id)) return prev;
-          const next = sortEvents([...prev, deleted]);
+          const next = sortEvents(applyUndo(prev, deleted));
           persistEvents(next);
           return next;
         });
-        setRestoredId(deleted.id);
+        setRestoredId(deleted.event.id);
         setShowBadge(true); // SCR-18 상세 복원 배지
       }
       return null;

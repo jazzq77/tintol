@@ -20,6 +20,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "playwright": "^1.65.2",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -29,7 +30,8 @@
     "web": "expo start --web",
     "verify:scenarios": "node scripts/verify-scenarios.mjs",
     "verify:detail-tz": "node scripts/verify-detail-tz.mjs",
-    "verify:all": "node scripts/verify-all.mjs"
+    "verify:all": "node scripts/verify-all.mjs",
+    "verify:repeat-ops": "node scripts/verify-repeat-ops.mjs"
   },
   "private": true
 }

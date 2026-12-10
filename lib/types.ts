@@ -4,6 +4,12 @@ export type RepeatRule = '없음' | '매일' | '매주' | '매주 월요일' | '
 // SCR-22 반복 일정 적용 범위
 export type RepeatScope = 'THIS_ONLY' | 'THIS_AND_AFTER' | 'ALL';
 
+// 실행취소용 삭제 정보 — 이번만 삭제는 exDate 제거로 복원, 그 외는 레코드 재삽입
+export interface LastDeletedInfo {
+  event: Event;
+  excludedDate?: string;
+}
+
 // SCR-23 공유 캘린더 권한
 export type CalendarRole = '소유자' | '편집자' | '보기 전용';
 export interface SharedCalendar {
@@ -29,6 +35,7 @@ export interface Event {
   endDate?: string; // 종료 날짜 (다일 일정, 기본=date)
   weekday?: number; // repeat='매주'일 때 요일 (0=일 … 6=토)
   repeatUntil?: string; // 반복 종료 조건 (YYYY-MM-DD, 없으면 종료 없음)
+  exDates?: string[]; // 반복 시리즈에서 제외된 회차 날짜 (SCR-22 '이번만' 삭제·분리 — iCalendar EXDATE 방식)
 }
 
 export interface HistoryEntry {

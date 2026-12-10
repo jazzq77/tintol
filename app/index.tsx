@@ -18,6 +18,7 @@ import {
 import { useStore } from '@/lib/store';
 import { C } from '@/lib/tokens';
 import { emptyMessage, shiftISO } from '@/lib/date';
+import { isOccurrenceOn } from '@/lib/repeat-ops';
 import { useRouter } from 'expo-router';
 
 export default function TodayScreen() {
@@ -25,10 +26,23 @@ export default function TodayScreen() {
   const store = useStore();
   const { events, histories, selectedDate, toast } = store;
 
-  const dayEvents = useMemo(
-    () => events.filter((e) => e.date === selectedDate),
-    [events, selectedDate]
-  );
+  // 회차 전개: 반복 일정은 규칙에 맞는 날짜에 가상 회차로 표시 (exDates·종료 조건 반영)
+  const dayEvents = useMemo(() => {
+    const out: { row: typeof events[number]; baseId: string; occ?: string }[] = [];
+    for (const e of events) {
+      if (e.repeat === '없음') {
+        if (e.date === selectedDate) out.push({ row: e, baseId: e.id });
+      } else if (isOccurrenceOn(e, selectedDate)) {
+        out.push({ row: { ...e, date: selectedDate }, baseId: e.id, occ: selectedDate });
+      }
+    }
+    out.sort((a, b) => {
+      if (a.row.allDay !== b.row.allDay) return a.row.allDay ? -1 : 1; // 종일 먼저
+      if (a.row.start !== b.row.start) return a.row.start < b.row.start ? -1 : 1;
+      return a.baseId < b.baseId ? -1 : 1;
+    });
+    return out;
+  }, [events, selectedDate]);
   const history = histories[selectedDate] ?? [];
   const empty = dayEvents.length === 0;
 
@@ -59,8 +73,17 @@ export default function TodayScreen() {
           />
         ) : (
           <View style={{ marginTop: 4 }}>
-            {dayEvents.map((e) => (
-              <EventRow key={e.id} event={e} highlight={e.id === store.restoredId} onPress={() => openDetail(e.id)} />
+            {dayEvents.map(({ row, baseId, occ }) => (
+              <EventRow
+                key={occ ? `${baseId}@${occ}` : row.id}
+                event={row}
+                highlight={!occ && row.id === store.restoredId}
+                onPress={() =>
+                  occ
+                    ? router.push({ pathname: '/detail/[id]', params: { id: baseId, occ } }) // 회차 상세 — 삭제·범위는 해당 회차 기준
+                    : openDetail(baseId)
+                }
+              />
             ))}
           </View>
         )}

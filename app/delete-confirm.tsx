@@ -14,7 +14,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 
 export default function DeleteConfirmScreen() {
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, occ } = useLocalSearchParams<{ id: string; occ?: string }>();
   const store = useStore();
   const event = store.events.find((e) => e.id === id);
 
@@ -50,7 +50,7 @@ export default function DeleteConfirmScreen() {
   }
 
   const confirm = () => {
-    store.deleteEvent(event.id, store.scope ?? undefined); // SCR-22 선택 범위 전달
+    store.deleteEvent(event.id, store.scope ?? undefined, occ); // SCR-22 선택 범위·해당 회차 전달
     store.setScope(null); // 범위 선택 상태 정리
     router.dismissTo('/');
   };

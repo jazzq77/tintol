@@ -20,10 +20,11 @@ const SCOPE_OPTIONS: { key: RepeatScope; label: string }[] = [
 export default function RepeatScopeScreen() {
   const router = useRouter();
   const store = useStore();
-  const { intent, id, title, allDay, date, endDate, start, end, timezone, repeat, weekday, repeatUntil, reminder, calendarId, location, memo } =
+  const { intent, id, occ, title, allDay, date, endDate, start, end, timezone, repeat, weekday, repeatUntil, reminder, calendarId, location, memo } =
     useLocalSearchParams<{
       intent?: string;
       id?: string;
+      occ?: string;
       title?: string;
       allDay?: string;
       date?: string;
@@ -65,14 +66,15 @@ export default function RepeatScopeScreen() {
           location: location || undefined,
           memo: memo || undefined,
         },
-        scope
+        scope,
+        occ // 해당 회차 — '이번만'은 이 회차를 분리
       );
       router.dismissTo('/');
       return;
     }
-    // intent === 'confirm-delete' → 범위 적용 후 삭제 확인 시트로 진행
+    // intent === 'confirm-delete' → 범위 적용 후 삭제 확인 시트로 진행 (해당 회차 전달)
     if (event) {
-      router.replace({ pathname: '/delete-confirm', params: { id: event.id } });
+      router.replace({ pathname: '/delete-confirm', params: { id: event.id, ...(occ ? { occ } : {}) } });
     } else {
       router.dismissTo('/');
     }
