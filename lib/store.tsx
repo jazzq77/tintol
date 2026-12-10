@@ -6,6 +6,7 @@ import { loadEvents, saveEvents } from './event-storage';
 import { loadHistories, saveHistories } from './history-storage';
 import { loadSharedCalendars, saveSharedCalendars } from './calendar-storage';
 import { PERSONAL_CAL_ID } from './calendars';
+import { rescheduleAll } from './notifications';
 
 interface ToastInfo {
   kind: ToastKind;
@@ -167,6 +168,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       alive = false;
     };
   }, []);
+
+  // 알림 예약 — 이벤트 변경마다 전체 재예약(웹은 no-op, 권한 없으면 예약만 생략)
+  useEffect(() => {
+    rescheduleAll(events);
+  }, [events]);
 
   // 과거 기록 변경을 AsyncStorage에 반영 (하이드레이션 완료 후에만 저장)
   const persistHistories = useCallback((next: Record<string, HistoryEntry[]>) => {
