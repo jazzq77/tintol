@@ -20,6 +20,7 @@ export default function RootLayout() {
         <Stack.Screen name="cancel-confirm" options={{ presentation: 'transparentModal' }} />
         <Stack.Screen name="repeat-scope" options={{ presentation: 'transparentModal' }} />
         <Stack.Screen name="shared" />
+        <Stack.Screen name="settings" />
       </Stack>
     </StoreProvider>
   );

@@ -166,13 +166,13 @@ function groupByYear(entries: HistoryEntry[]): [number, HistoryEntry[]][] {
 }
 
 /* C-08 탭바 — ◉ 오늘 · ▦ 캘린더 · ◎ 공유 · ⊕ 설정 (공유 탭은 SCR-23에서 활성) */
-export function TabBar({ active = 'today' }: { active?: 'today' | 'shared' }) {
+export function TabBar({ active = 'today' }: { active?: 'today' | 'shared' | 'settings' }) {
   const router = useRouter();
   const tabs: { icon: string; label: string; key: string; route?: string }[] = [
     { icon: '◉', label: '오늘', key: 'today', route: '/' },
     { icon: '▦', label: '캘린더', key: 'calendar' },
     { icon: '◎', label: '공유', key: 'shared', route: '/shared' },
-    { icon: '⊕', label: '설정', key: 'settings' },
+    { icon: '⊕', label: '설정', key: 'settings', route: '/settings' },
   ];
   return (
     <View style={st.tabbar}>

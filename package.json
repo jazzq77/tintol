@@ -31,7 +31,8 @@
     "verify:scenarios": "node scripts/verify-scenarios.mjs",
     "verify:detail-tz": "node scripts/verify-detail-tz.mjs",
     "verify:all": "node scripts/verify-all.mjs",
-    "verify:repeat-ops": "node scripts/verify-repeat-ops.mjs"
+    "verify:repeat-ops": "node scripts/verify-repeat-ops.mjs",
+    "verify:server": "node scripts/verify-server.mjs"
   },
   "private": true
 }

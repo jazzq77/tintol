@@ -41,6 +41,7 @@ interface StoreValue {
   clearToast(): void;
   clearBadge(): void;
   ensureDemoEvent(): string;
+  restoreSnapshot(snap: { events: Event[]; calendars: SharedCalendar[]; histories: Record<string, HistoryEntry[]> }): void;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -400,6 +401,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return DEMO_EVENT_ID;
   }, [events, persistEvents]);
 
+  // 서버 복원 — 스냅샷으로 로컬 전체 교체 (sanitize 없음: 서버 데이터는 저장 시점의 검증된 값)
+  const restoreSnapshot = useCallback(
+    (snap: { events: Event[]; calendars: SharedCalendar[]; histories: Record<string, HistoryEntry[]> }) => {
+      const nextEvents = sortEvents(snap.events ?? []);
+      setEvents(nextEvents);
+      persistEvents(nextEvents);
+      const nextHist = snap.histories ?? {};
+      setHistories(nextHist);
+      persistHistories(nextHist);
+      if ((snap.calendars ?? []).length > 0) {
+        setSharedCalendars(snap.calendars);
+        persistCalendars(snap.calendars);
+      }
+    },
+    [persistEvents, persistHistories, persistCalendars]
+  );
+
   const value: StoreValue = {
     events,
     histories,
@@ -427,6 +445,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     clearToast,
     clearBadge,
     ensureDemoEvent,
+    restoreSnapshot,
   };
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
