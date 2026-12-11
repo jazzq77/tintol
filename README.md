@@ -26,6 +26,14 @@
 - **관계 검증**: `SESSION_SLIDE_MIN_MS ≤ SESSION_TTL_MS ≤ SESSION_ABSOLUTE_MS`를 위반하면 3개 모두 기본값으로 폴백됩니다(부분 적용으로 만료 로직이 깨지는 것 방지).
 - **적용 시점**: 값을 바꾸면 **서버 재시작이 필요합니다** — 상수는 서버 기동 시 한 번 읽힙니다. `.env` 파일이 없으면 위 표의 기본값으로 동작합니다.
 
+**`.env` 설정 예시** (프로젝트 루트에 `.env` 파일로 저장 — 아래는 비활성 만료 7일로 줄인 예):
+
+```env
+SESSION_TTL_MS=604800000
+SESSION_SLIDE_MIN_MS=86400000
+SESSION_ABSOLUTE_MS=31536000000
+```
+
 > 웹 빌드(`npx expo export --platform web`)로 만든 `dist/`를 `spa-server.py`(포트 8082)로 띄우고 폰에서 접속할 때 사용하는 점검 목록입니다.
 > 방화벽 규칙은 `make-open-8082.bat`(추가) / `remove-8082.bat`(삭제)로 처리하세요.
 
