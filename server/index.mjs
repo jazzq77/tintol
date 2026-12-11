@@ -5,8 +5,8 @@
 //   POST   /auth/login   {email, password} → {token, email}
 //   GET    /data         (Authorization: Bearer) → {events, calendars, histories}
 //   PUT    /data         (Authorization: Bearer) ← 스냅샷 저장 (항목별 서버 수신 시각 정규화 — 기기 시계 오차 제거)
-//   DELETE /account      (Authorization: Bearer) → 계정+데이터 삭제, 토큰 무효화 (스토어 계정삭제 요건)
-// 저장: 서버 디렉터리의 data.json (파일 영속). 비밀번호는 sha256 해시(데모용 — 실서비스는 bcrypt 필수, 체크리스트 참조).
+//   DELETE /account      (Authorization: Bearer) → 계정+데이터 삭제, 세션 무효화 (스토어 계정삭제 요건)
+// 저장: 서버 디렉터리의 data.json (파일 영속 — 세션은 sha256 해시로 함께 저장되어 재시작 후에도 로그인 유지). 비밀번호는 sha256 해시(데모용 — 실서비스는 bcrypt 필수, 체크리스트 참조).
 // 실행: PORT=8790 node server/index.mjs
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
@@ -21,16 +21,47 @@ const PORT = Number(process.env.PORT || 8790);
 // ── 저장소 (파일 영속) ──
 function load() {
   if (existsSync(DATA_FILE)) {
-    try { return JSON.parse(readFileSync(DATA_FILE, 'utf8')); } catch { /* 손상 시 초기화 */ }
+    try {
+      const parsed = JSON.parse(readFileSync(DATA_FILE, 'utf8'));
+      // 마이그레이션: 구형 data.json(세션 키 없음)도 그대로 적재 — 없으면 빈 세션 저장소로 채움
+      if (!parsed.sessions || typeof parsed.sessions !== 'object') parsed.sessions = {};
+      return parsed;
+    } catch { /* 손상 시 초기화 */ }
   }
-  return { users: {} }; // users[email] = { passHash, data }
+  return { users: {}, sessions: {} }; // users[email] = { passHash, data } · sessions[tokenHash] = { email, createdAt, expiresAt }
 }
 let db = load();
+
+// ── 세션 관리 (data.json에 함께 영속 — 재시작 후에도 로그인 유지) ──
+// 보안: 원본 토큰은 절대 저장하지 않고 sha256 해시만 저장 — 파일 유출로도 세션 하이재킹 불가
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30일
+function pruneExpiredSessions() {
+  const now = Date.now();
+  let changed = false;
+  for (const [h, s] of Object.entries(db.sessions)) {
+    if (!s || typeof s.expiresAt !== 'number' || s.expiresAt <= now) {
+      delete db.sessions[h];
+      changed = true;
+    }
+  }
+  return changed;
+}
+pruneExpiredSessions(); // 적재 직후 만료 세션 정리
+function issueSession(token, email) {
+  const h = hash(token);
+  db.sessions[h] = { email, createdAt: Date.now(), expiresAt: Date.now() + SESSION_TTL_MS };
+  persist();
+}
+function dropSessionsFor(email) {
+  for (const [h, s] of Object.entries(db.sessions)) {
+    if (s && s.email === email) delete db.sessions[h];
+  }
+  persist();
+}
 function persist() {
   writeFileSync(DATA_FILE, JSON.stringify(db));
 }
 const hash = (s) => createHash('sha256').update(s).digest('hex');
-const tokens = new Map(); // token → email (재시작 시 초기화 — 재로그인 필요)
 
 // ── 서버 수신 시각 정규화 ──
 // 기기 시계 오차를 없애기 위해 승부 기록(updatedAt/deletedAt)을 서버 시각으로 통일한다.
@@ -91,8 +122,16 @@ function json(res, code, body) {
 }
 function auth(req) {
   const h = req.headers.authorization || '';
-  const token = h.startsWith('Bearer ') ? h.slice(7) : '';
-  return tokens.get(token) ?? null;
+  const raw = h.startsWith('Bearer ') ? h.slice(7) : '';
+  if (!raw) return null;
+  const s = db.sessions[hash(raw)]; // 원본 토큰 → sha256 해시로 조회
+  if (!s) return null;
+  if (s.expiresAt <= Date.now()) { // 만료 — 즉시 제거(정리) 후 거부
+    delete db.sessions[hash(raw)];
+    persist();
+    return null;
+  }
+  return s.email;
 }
 function readBody(req) {
   return new Promise((res) => {
@@ -130,7 +169,7 @@ const server = createServer(async (req, res) => {
     db.users[e] = { passHash: hash(p), data: { events: [], calendars: [], histories: {}, tombstones: [] } };
     persist();
     const token = randomBytes(24).toString('hex');
-    tokens.set(token, e);
+    issueSession(token, e); // 해시만 data.json에 영속 — 재시작 후에도 유효
     return json(res, 201, { token, email: e });
   }
 
@@ -140,7 +179,7 @@ const server = createServer(async (req, res) => {
     const u = db.users[e];
     if (!u || u.passHash !== hash(p)) return json(res, 401, { error: '이메일 또는 비밀번호가 올바르지 않습니다.' });
     const token = randomBytes(24).toString('hex');
-    tokens.set(token, e);
+    issueSession(token, e); // 해시만 data.json에 영속 — 재시작 후에도 유효
     return json(res, 200, { token, email: e });
   }
 
@@ -164,8 +203,9 @@ const server = createServer(async (req, res) => {
   // ── 계정 삭제 (Google Play·앱스토어 요건) — 계정+모든 데이터 즉시 삭제, 토큰 무효화 ──
   if (req.method === 'DELETE' && url === '/account') {
     delete db.users[email];
+    dropSessionsFor(email); // 해당 계정 세션(해시)도 함께 제거 + 영속
+    for (const [t, e] of Object.entries(db.sessions)) { if (e.email === email) delete db.sessions[t]; } // 잔존 정리
     persist();
-    for (const [t, e] of tokens) if (e === email) tokens.delete(t);
     return json(res, 200, { deleted: true });
   }
 
