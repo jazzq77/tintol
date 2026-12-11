@@ -2,7 +2,7 @@
 // 서버 주소: EXPO_PUBLIC_API_URL (웹 빌드 시 인라인) → 개발 기본값 http://localhost:8790
 // 계정 정보(토큰)만 AsyncStorage에 저장, 데이터는 수동 백업/복원 방식 (offline-first 유지)
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Event, HistoryEntry, SharedCalendar } from './types';
+import { Event, HistoryEntry, SharedCalendar, Tombstone } from './types';
 
 const AUTH_KEY = 'tintol:auth:v1';
 const API = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:8790';
@@ -15,7 +15,10 @@ export interface Snapshot {
   events: Event[];
   calendars: SharedCalendar[];
   histories: Record<string, HistoryEntry[]>;
+  tombstones?: Tombstone[]; // 삭제 묘비 — 다른 기기 병합 시 부활 방지용으로 전파
 }
+
+export type { Tombstone };
 
 export async function getAuth(): Promise<AuthInfo | null> {
   try {
@@ -67,7 +70,7 @@ export async function login(email: string, password: string): Promise<AuthInfo> 
   return body as AuthInfo;
 }
 
-// 로컬 전체 → 서버 백업 (last-write-wins)
+// 로컬 전체 → 서버 백업 (서버는 수신 스냅샷을 그대로 저장 — 병합은 클라이언트가 항목별로 수행)
 export async function pushAll(snap: Snapshot): Promise<void> {
   const res = await call('/data', { method: 'PUT', body: JSON.stringify(snap) });
   if (!res.ok) throw new Error('백업에 실패했습니다.');

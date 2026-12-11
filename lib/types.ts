@@ -17,6 +17,8 @@ export interface SharedCalendar {
   name: string;
   members: number;
   role: CalendarRole;
+  updatedAt?: number; // 마지막 변경 시각(ms) — 병합 승부 기준
+  updatedBy?: string; // 마지막 변경 기기 id — 동률 tiebreak
 }
 
 export interface Event {
@@ -36,6 +38,16 @@ export interface Event {
   weekday?: number; // repeat='매주'일 때 요일 (0=일 … 6=토)
   repeatUntil?: string; // 반복 종료 조건 (YYYY-MM-DD, 없으면 종료 없음)
   exDates?: string[]; // 반복 시리즈에서 제외된 회차 날짜 (SCR-22 '이번만' 삭제·분리 — iCalendar EXDATE 방식)
+  updatedAt?: number; // 마지막 변경 시각(ms) — 기기 간 병합 시 항목별 신규 승부 기준
+  updatedBy?: string; // 마지막 변경 기기 id — 타임스탬프 동률 시 결정적 tiebreak
+}
+
+// 삭제 묘비 — hard delete 대신 "언제 어느 기기가 지웠는지"만 남겨 병합 시 부활을 막음
+export interface Tombstone {
+  id: string;
+  kind: 'event' | 'calendar';
+  deletedAt: number; // ms
+  deletedBy: string; // 기기 id
 }
 
 export interface HistoryEntry {

@@ -9,6 +9,10 @@ import { loadSharedCalendars, saveSharedCalendars } from './calendar-storage';
 import { PERSONAL_CAL_ID } from './calendars';
 import { rescheduleAll } from './notifications';
 import { pushAll, pullAll, getAuth, Snapshot } from './api';
+import { mergeSnapshot } from './sync-merge';
+import { getDeviceId } from './device';
+import { loadTombstones, saveTombstones } from './tombstone-storage';
+import { Tombstone } from './types';
 
 interface ToastInfo {
   kind: ToastKind;
@@ -287,22 +291,56 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const snapshotRef = useRef<Snapshot>({ events: [], calendars: [], histories: {} });
   const lastSyncJsonRef = useRef<string | null>(null); // 마지막 동기화 내용 — 동일하면 push 스킵 (루프 방지)
   const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const deviceIdRef = useRef(''); // 타임스탬프 동률 시 결정적 tiebreak용 기기 id
+  const tombRef = useRef<Tombstone[]>([]); // 삭제 묘비 — hard delete 대신 기록, 병합 시 부활 방지
+
+  // 기기 id 로드 + 로컬 묘비 복원 (마운트 1회)
+  useEffect(() => {
+    getDeviceId().then((id) => {
+      deviceIdRef.current = id;
+    });
+    loadTombstones().then((t) => {
+      tombRef.current = t;
+    });
+  }, []);
 
   // 최신 스냅샷 유지 — push 시 이 참조값 사용
   useEffect(() => {
     snapshotRef.current = { events, calendars: sharedCalendars, histories };
   }, [events, sharedCalendars, histories]);
 
+  // 항목 스탬프 — 병합 시 항목별 신규 승부 기준 (updatedAt + 기기 id)
+  const stamp = useCallback(
+    <T extends { updatedAt?: number; updatedBy?: string }>(item: T): T => ({
+      ...item,
+      updatedAt: Date.now(),
+      updatedBy: deviceIdRef.current,
+    }),
+    []
+  );
+
+  // 삭제 묘비 기록 — 병합 시 "삭제가 수정보다 새로우면" 항목이 부활하지 않음
+  const recordTombstones = useCallback((removed: Array<{ id: string; kind: Tombstone['kind'] }>) => {
+    if (removed.length === 0) return;
+    const now = Date.now();
+    tombRef.current = [
+      ...tombRef.current,
+      ...removed.map((r) => ({ id: r.id, kind: r.kind, deletedAt: now, deletedBy: deviceIdRef.current })),
+    ];
+    saveTombstones(tombRef.current);
+  }, []);
+
   // 일정 저장·수정·삭제 후 자동 백업 — 1.5초 디바운스, fire-and-forget (네트워크 실패가 로컬 저장을 막지 않음)
   const scheduleSync = useCallback(() => {
     if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
     pushTimerRef.current = setTimeout(() => {
-      const json = JSON.stringify(snapshotRef.current);
+      const snap: Snapshot = { ...snapshotRef.current, tombstones: tombRef.current };
+      const json = JSON.stringify(snap);
       if (json === lastSyncJsonRef.current) return; // pull로 받은 내용과 동일 — push 스킵 (루프 방지)
       getAuth()
         .then((a) => {
           if (!a || pullingRef.current) return; // 로그아웃·가져오기 중 — 조용히 스킵
-          return pushAll(snapshotRef.current).then(() => {
+          return pushAll(snap).then(() => {
             lastSyncJsonRef.current = json;
           });
         })
@@ -327,7 +365,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const addEvent = useCallback(
     (e: Omit<Event, 'id'>) => {
-      const ev: Event = { ...e, id: `e-${Date.now()}` };
+      const ev: Event = stamp({ ...e, id: `e-${Date.now()}` });
       setEvents((prev) => {
         const next = sortEvents([...prev, ev]);
         persistEvents(next);
@@ -335,7 +373,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
       fireToast('saved');
     },
-    [fireToast, persistEvents]
+    [fireToast, persistEvents, stamp]
   );
 
   const updateEvent = useCallback(
@@ -347,7 +385,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const op = applyUpdate(target, patch, scope, `e-${Date.now()}-one`, occDate);
         let next = prev.map((ev) => (ev.id === id ? op.series ?? ev : ev));
         if (op.series === null) next = next.filter((ev) => ev.id !== id);
-        if (op.splitSingle) next.push(op.splitSingle);
+        if (op.splitSingle) next.push(stamp(op.splitSingle));
+        next = next.map((ev) => (ev.id === id && op.series ? stamp(ev) : ev));
         next = sortEvents(next);
         persistEvents(next);
         return next;
@@ -368,9 +407,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         let next: Event[];
         if (op.excludedDate) {
           // 이번만 삭제 — 시리즈는 유지, 이번 회차만 제외
-          next = prev.map((ev) => (ev.id === id ? { ...ev, exDates: [...(ev.exDates ?? []), op.excludedDate!] } : ev));
+          next = prev.map((ev) => (ev.id === id ? stamp({ ...ev, exDates: [...(ev.exDates ?? []), op.excludedDate!] }) : ev));
         } else {
-          next = op.series === null ? prev.filter((ev) => ev.id !== id) : prev.map((ev) => (ev.id === id ? op.series! : ev));
+          next = op.series === null ? prev.filter((ev) => ev.id !== id) : prev.map((ev) => (ev.id === id ? stamp(op.series!) : ev));
+          if (op.series === null) recordTombstones([{ id, kind: 'event' }]); // hard delete — 묘비로 다른 기기 부활 방지
         }
         next = sortEvents(next);
         persistEvents(next);
@@ -389,13 +429,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           persistEvents(next);
           return next;
         });
+        // 복원은 묘비보다 새로운 수정 — 스탬프가 묘비를 이겨 다른 기기에서도 살아남음
+        tombRef.current = tombRef.current.filter((t) => !(t.kind === 'event' && t.id === deleted.event.id));
+        saveTombstones(tombRef.current);
         setRestoredId(deleted.event.id);
         setShowBadge(true); // SCR-18 상세 복원 배지
       }
       return null;
     });
     fireToast('restored');
-  }, [fireToast, persistEvents]);
+  }, [fireToast, persistEvents, stamp]);
 
   const clearToast = useCallback(() => setToast(null), []);
   const clearBadge = useCallback(() => setShowBadge(false), []);
@@ -450,7 +493,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [persistEvents, persistHistories, persistCalendars]
   );
 
-  // 앱 시작 시 자동 복원 — 로그인 상태에서 서버 스냅샷을 가져와 로컬 교체 (최초 1회)
+  // 앱 시작 시 자동 동기화 — 로그인 상태에서 서버 스냅샷을 가져와 항목별 병합 (최초 1회)
+  // 전체 교체(구 last-write-wins) 대신 lib/sync-merge.ts의 mergeSnapshot으로:
+  //   ① id 합집합(어느 한쪽만 있어도 유지) ② 같은 id는 updatedAt 승 ③ 동률은 기기 id 사전순
+  //   ④ 삭제는 묘비로 판정 — 묘비가 수정보다 새로우면 제거(부활 방지)
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -460,8 +506,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         pullingRef.current = true;
         const snap = await pullAll();
         if (!alive) return;
-        lastSyncJsonRef.current = JSON.stringify(snap); // 받은 내용은 push하지 않음 (루프 방지)
-        restoreSnapshot(snap);
+        const merged = mergeSnapshot(
+          { ...snapshotRef.current, tombstones: tombRef.current },
+          {
+            events: snap.events ?? [],
+            calendars: snap.calendars ?? [],
+            histories: snap.histories ?? {},
+            tombstones: snap.tombstones ?? [],
+          }
+        );
+        lastSyncJsonRef.current = JSON.stringify({ ...merged }); // 병합 결과는 push하지 않음 (루프 방지)
+        tombRef.current = merged.tombstones;
+        saveTombstones(merged.tombstones);
+        const nextEvents = sortEvents(merged.events);
+        setEvents(nextEvents);
+        persistEvents(nextEvents);
+        setHistories(merged.histories);
+        persistHistories(merged.histories);
+        if (merged.calendars.length > 0) {
+          setSharedCalendars(merged.calendars);
+          persistCalendars(merged.calendars);
+        }
       } catch {
         /* 서버 꺼짐·오프라인 — 조용히 스킵 */
       } finally {
@@ -472,7 +537,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => {
       alive = false;
     };
-    // 최초 마운트 1회만 실행 — restoreSnapshot은 안정적 useCallback(의존성 모두 stable)
+    // 최초 마운트 1회만 실행
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
