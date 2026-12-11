@@ -71,7 +71,24 @@ npx eas-cli build --platform all --profile production
 - 내부 테스트만 먼저 하려면: `npx eas-cli build --platform android --profile preview` (채널 `preview`).
 - 관리형(CNG) 워크플로이므로 로컬에 `android/`·`ios/` 디렉터리를 만들 필요 없습니다(커밋 `a818265`에서 gitignore 처리). 로컬 검증이 필요하면 `npx expo prebuild --no-install`로 임시 생성 후 삭제합니다.
 
-전 과정을 한 번에 돌리려면: `bash scripts/eas-setup.sh` (1→4단계 순차 실행, 5단계 명령 안내 출력).
+전 과정을 한 번에 돌리려면: `bash scripts/eas-setup.sh` (인터랙티브는 1→4단계 순차 실행·빌드 명령 안내, CI 모드는 끝까지 비대화형 실행 — 아래 CI 모드 참고).
+
+### CI 모드 (`EXPO_TOKEN`만으로 비대화형 실행)
+
+`CI=true` 환경변수 또는 `--ci` 플래그와 `EXPO_TOKEN` 시크릿이 있으면, 스크립트가 로그인 없이 인증 확인 → init → update:configure → strict 게이트 → 빌드 제출까지 끝까지 실행합니다:
+
+```yaml
+- run: bash scripts/eas-setup.sh
+  env:
+    EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}   # 절대 저장소에 커밋하지 말 것
+```
+
+- **토큰 게이트**: `EXPO_TOKEN` 미설정 시 즉시 실패(exit 1)와 안내 메시지 출력
+- **로그인 생략**: 토큰이 자격을 대신하며, `eas whoami --non-interactive`로 인증만 확인
+- **비대화형 플래그**: `init`·`update:configure`·`build`에 `--non-interactive` 전달 (각 명령 `--help`에서 확인된 실제 플래그)
+- **멱등성**: `app.json`에 `extra.eas.projectId`가 이미 있으면 `init`을 스킵 — 재실행해도 안전
+- **strict 게이트**: `verify-eas-config.mjs --strict`로 configure 누락 시 CI 실패 처리
+- **빌드**: `eas build --platform all --profile production --non-interactive`로 즉시 제출
 
 ## 2. runtimeVersion 규칙
 
@@ -111,7 +128,7 @@ npx eas-cli update --branch preview           # 내부 테스트 채널로 먼�
 | 항목 | 위치 |
 |---|---|
 | 설정 게이트 (`--strict` 포함) | `scripts/verify-eas-config.mjs` |
-| 1~4단계 자동 실행 스크립트 | `scripts/eas-setup.sh` |
+| 1~4단계 자동 실행 스크립트 (CI 모드 포함) | `scripts/eas-setup.sh` |
 | 스토어 제출 체크리스트 | `STORE_CHECKLIST.md` |
 | 참고 커밋 | `e274c5b`(사전 설정) → `53600a1`(스크립트·게이트) → `a818265`(CNG 확정) → `3c5f210`(--strict) |
 
