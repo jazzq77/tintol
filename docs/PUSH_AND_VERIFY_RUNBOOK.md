@@ -1,5 +1,7 @@
 # 원격 연결·푸시 후 실행 절차 (④번) — 명령·기대 결과·확인 포인트
 
+> **범위 원칙**: 문서·CI 추가는 사용자가 요청한 범위 안에서만 진행합니다. 이 문서와 기존 CI 워크플로는 그대로 유지합니다.
+>
 > 이 문서는 저장소 실측값(2026-12-11 확인)을 기준으로 작성되었습니다.
 > - 브랜치: `master` · HEAD 해시는 실행 시점마다 바뀌므로 이 문서에 고정값을 적지 않음 — §0의 `git rev-parse HEAD` 출력이 기대값
 > - 커밋 제목: `actionlint 설치 단계 강화: curl -fsSL --retry 3 파일 다운로드·실행 분리, test -x 존재 검증, timeout-minutes 5, set -euo pipefail — 프로세스 치환의 조용한 통과(네트워크 실패가 step 실패로 표시되지 않는 문제) 제거`
@@ -9,7 +11,7 @@
 ## 0. 전제 (이미 완료된 상태)
 
 - 로컬 `master`에 커밋들이 쌓여 있고 작업 트리가 클린함(확인 완료). 기대 해시는 이 문서에 적지 않고, 아래 명령 출력으로 매번 확인합니다.
-- 아직 원격(`origin`)이 없고 GitHub 인증(gh/토큰/SSH)이 없는 상태 — 1단계부터 실행.
+- 아직 원격(`origin`)이 없고 GitHub 인증(gh/토큰/SSH)이 없는 상태 — §0-1부터 실행.
 - **시작 전 기록 (이후 모든 단계의 기대값):**
   ```bash
   git status --short              # 기대: 빈 출력 (작업 트리 클린)
@@ -99,43 +101,57 @@ git push -u origin master
   - 푸시된 마지막 커밋이 §0에서 기록한 `$LOCAL`과 같은지 — `git log -1 --format='%H'`의 출력이 `echo "$LOCAL"`과 일치하면 통과
   - 거부 메시지(`! [rejected] ... fetch first`)가 보이면 원격에 이미 커밋이 있다는 뜻 → 트러블슈팅 §5-2
 
-## 3단계 — 푸시 검증 (원격 SHA 일치 확인 · 4분기 판정)
+## 3단계 — 푸시 검증 (원격 SHA 일치 확인 · 4개 본분기 + 보조 1개(②-x) 판정 · 종료 코드 포함)
+
+> **실행 방법**: 아래 블록(이미 `tintol_verify` 함수로 정의됨)을 통째로 붙여넣은 뒤, `tintol_verify; echo "exit=$?"` 한 줄로 실행하세요. 함수가 `exit` 대신 `return`을 쓰므로 대화형 셸이 끊기지 않습니다.
+> ```bash
+> tintol_verify; echo "exit=$?"
+> ```
+> **종료 코드**: `0`=① PASS(해시 일치) · `10`=②-0 브랜치 미푸시 · `11`=② 해시 불일치 · `12`=②-x 원격 접근 불가 · `13`=③ 원격 미등록 — **① 외에는 모두 비0** (CI 게이트에서 FAIL=비0으로 간주하면 됨)
 
 ```bash
-LOCAL=$(git rev-parse HEAD)      # 푸시할 커밋 해시를 여기서 다시 기록 (단독 실행 대비 — §0만 믿고 넘어오지 않음)
-echo "LOCAL=$LOCAL"              # 40자 16진수가 출력되는지 먼저 확인
-REMOTE=""
-if git remote get-url origin >/dev/null 2>&1; then   # [전제] origin 등록 여부 — 종료 코드로만 판정
-  ls_out=$(git ls-remote --exit-code origin refs/heads/master 2>/dev/null)  # 전체 ref명 사용(태그 오탈자 방지), 종료 코드: 0=브랜치 존재 / 2=브랜치 없음(미푸시) / 기타=접근 실패
-  ls_code=$?
-  if [ "$ls_code" -eq 2 ]; then                     # 원격은 있지만 이 브랜치가 한 번도 푸시되지 않은 상태
-    echo "판정 ②-0 FAIL(브랜치 미푸시): origin에는 refs/heads/master가 아직 없습니다 — §2의 'git push -u origin master'를 먼저 실행한 뒤 재검사하세요"
-  elif [ "$ls_code" -ne 0 ]; then                   # 0/2 이외(네트워크 오류·인증 실패 등)는 미푸시로 절대 취급하지 않음
-    echo "판정 ②-x FAIL(원격 접근 불가): ls-remote 종료 코드 $ls_code — 네트워크·인증 문제로 원격 상태를 확인할 수 없음 (미푸시 아님) — §5-1/§5-4 참고"
-  else
-    REMOTE=$(echo "$ls_out" | cut -f1)              # 원격이 가리키는 커밋 해시 (40자)
-    echo "REMOTE=$REMOTE"
-    if [ "$LOCAL" = "$REMOTE" ]; then
-      echo "판정 ① PASS(해시 일치): 로컬 HEAD와 원격 SHA 일치"
+tintol_verify() {
+  set -u
+  LOCAL=$(git rev-parse HEAD)      # 푸시할 커밋 해시를 여기서 다시 기록 (단독 실행 대비)
+  echo "LOCAL=$LOCAL"              # 40자 16진수가 출력되는지 먼저 확인
+  REMOTE=""
+  if git remote get-url origin >/dev/null 2>&1; then   # [전제] origin 등록 여부 — 종료 코드로만 판정
+    ls_out=$(git ls-remote --exit-code origin refs/heads/master 2>/dev/null)  # 전체 ref명 사용, 종료 코드: 0=브랜치 존재 / 2=브랜치 없음(미푸시) / 기타=접근 실패
+    ls_code=$?
+    if [ "$ls_code" -eq 2 ]; then                     # 원격은 있지만 이 브랜치가 한 번도 푸시되지 않은 상태
+      echo "판정 ②-0 FAIL(브랜치 미푸시): origin에는 refs/heads/master가 아직 없습니다 — §2의 'git push -u origin master'를 먼저 실행한 뒤 재검사하세요"
+      return 10
+    elif [ "$ls_code" -ne 0 ]; then                   # 0/2 이외(네트워크 오류·인증 실패 등)는 미푸시로 절대 취급하지 않음
+      echo "판정 ②-x FAIL(원격 접근 불가): ls-remote 종료 코드 $ls_code — 네트워크·인증 문제로 원격 상태를 확인할 수 없음 (미푸시 아님) — §5-1/§5-4 참고"
+      return 12
     else
-      echo "판정 ② FAIL(해시 불일치): 푸시 실패 또는 원격에 다른 커밋이 올라감"
+      REMOTE=$(echo "$ls_out" | cut -f1)              # 원격이 가리키는 커밋 해시 (40자)
+      echo "REMOTE=$REMOTE"
+      if [ "$LOCAL" = "$REMOTE" ]; then
+        echo "판정 ① PASS(해시 일치): 로컬 HEAD와 원격 SHA 일치"
+        return 0
+      else
+        echo "판정 ② FAIL(해시 불일치): 푸시 실패 또는 원격에 다른 커밋이 올라감"
+        return 11
+      fi
     fi
+  else
+    echo "판정 ③ FAIL(원격 미등록): origin이 없어 푸시 자체가 불가 — §0-1의 원격 등록 후 재실행"
+    echo "       로컬 근거: LOCAL=$LOCAL, 작업 트리 $( [ -z "$(git status --porcelain)" ] && echo '클린' || echo '변경 있음' ) — 3-1 절차가 PASS면 '원격 연결만 남은' 상태"
+    return 13
   fi
-else
-  echo "판정 ③ FAIL(원격 미등록): origin이 없어 푸시 자체가 불가 — §0-1의 원격 등록 후 재실행"
-  echo "       로컬 근거: LOCAL=$LOCAL, 작업 트리 $( [ -z "$(git status --porcelain)" ] && echo '클린' || echo '변경 있음' ) — 3-1 절차가 PASS면 '원격 연결만 남은' 상태"
-fi
+}
 ```
 
-- **판정은 정확히 4분기(①, ②-0, ②, ③)이고 서로 배타적입니다** (하나가 반드시 선택되고, 다른 판정으로 넘어가지 않음):
+- **판정은 4개 본분기(①, ②-0, ②, ③) + 보조 1개(②-x)이고 서로 배타적입니다** (하나가 반드시 선택되고, 다른 판정으로 넘어가지 않음) — 종료 코드로 CI에 그대로 전달됩니다:
 
-| 분기 | 조건 (판정 근거) | 결과 |
-|---|---|---|
-| ① 해시 일치 | origin이 있고, `git ls-remote --exit-code` 종료 코드 **0**(브랜치 존재), `$LOCAL`과 `$REMOTE` 두 40자 문자열이 **완전히 같음** | **PASS** — 푸시 성공 확정 |
-| ②-0 브랜치 미푸시 | origin이 있고, 종료 코드 **2**(refs/heads/master 없음 — 빈 저장소 또는 이 브랜치 미푸시) | **FAIL** — 로컬 커밋은 정상, `git push -u origin master`만 남은 상태 |
-| ② 해시 불일치 | origin이 있고, 종료 코드 **0**, 두 문자열이 **한 글자라도 다름** | **FAIL** — 푸시 실패 또는 원격에 다른 커밋이 올라간 상태 |
-| ③ 원격 미등록 | `git remote get-url origin`이 **실패**(종료 코드 0 아님, stderr `error: No such remote 'origin'`) | **FAIL** — 원격이 없어 푸시 자체가 불가. 로컬 근거(§3-1)가 PASS면 '원격 연결만 남음' 상태로 해석 |
-| (보조) ②-x 접근 불가 | origin이 있으나 종료 코드가 0/2 이외(네트워크 오류·인증 실패 등) | **FAIL** — 원격 상태 확인 자체가 불가. **②-0(미푸시)으로 절대 취급하지 않음** |
+| 분기 | 조건 (판정 근거) | 결과 | 종료 코드 |
+|---|---|---|---|
+| ① 해시 일치 | origin이 있고, `git ls-remote --exit-code` 종료 코드 **0**(브랜치 존재), `$LOCAL`과 `$REMOTE` 두 40자 문자열이 **완전히 같음** | **PASS** — 푸시 성공 확정 | `0` |
+| ②-0 브랜치 미푸시 | origin이 있고, 종료 코드 **2**(refs/heads/master 없음 — 빈 저장소 또는 이 브랜치 미푸시) | **FAIL** — 로컬 커밋은 정상, `git push -u origin master`만 남은 상태 | `10` |
+| ② 해시 불일치 | origin이 있고, 종료 코드 **0**, 두 문자열이 **한 글자라도 다름** | **FAIL** — 푸시 실패 또는 원격에 다른 커밋이 올라간 상태 | `11` |
+| ③ 원격 미등록 | `git remote get-url origin`이 **실패**(종료 코드 0 아님, stderr `error: No such remote 'origin'`) | **FAIL** — 원격이 없어 푸시 자체가 불가. 로컬 근거(§3-1)가 PASS면 '원격 연결만 남음' 상태로 해석 | `13` |
+| (보조) ②-x 접근 불가 | origin이 있으나 종료 코드가 0/2 이외(네트워크 오류·인증 실패 등) | **FAIL** — 원격 상태 확인 자체가 불가. **②-0(미푸시)으로 절대 취급하지 않음** | `12` |
 - ②-0과 ②를 나눈 이유: `ls-remote`는 원격에 브랜치가 없을 때 빈 출력만 내놓고 종료 코드만 다르므로, **`--exit-code` 없이는 미푸시와 정상 비교를 구분할 수 없습니다.** ②-0을 별도 분기로 두면 "푸시만 하면 되는 상태"인지, "푸시했는데 내용이 다른 상태"인지가 정확히 갈립니다.
 - ②-x를 ②-0에 합치지 않은 이유: 네트워크·인증 실패는 '브랜치가 없다'는 증거가 아니므로, 미푸시 판정을 오류 시 오답이 됩니다.
 - ③은 원격이 없는 상태의 FAIL이며, 로컬 근거(§3-1)가 PASS면 '원격 연결만 남음' 상태로 해석됩니다.
@@ -164,7 +180,7 @@ git fsck --no-progress; echo "fsck_exit=$?"
 
 - **기대 결과**:
   - (1) `master`
-  - (2) `1e494a7996746a6ccdb4e82eed78873ff63e930f` — *단, 이 값은 이 절차를 추가한 커밋 기준이며 실행 시점의 `git rev-parse HEAD` 출력이 기대값입니다(고정값 아님)*
+  - (2) `1e494a7996746a6ccdb4e82eed78873ff63e930f` — *이 값은 이 절차를 처음 실행했을 때의 HEAD 예시이며, 실행 시점의 `git rev-parse HEAD` 출력이 기대값입니다(고정값 아님)*
   - (3) 출력 없음 + `porcelain_exit=0` → **클린**. 파일이 하나라도 나오면 커밋 안 된 변경이 있는 상태
   - (4) 최근 커밋 제목이 예상한 작업과 일치
   - (5) 종료 코드 0이면 손상 없음
@@ -273,7 +289,7 @@ gh run view <RUN_ID> --repo myorg/myrepo --log-failed   # 실패한 스텝의 �
 
 | # | 확인 항목 | 기대 값 |
 |---|---|---|
-| 1 | `git ls-remote origin master` 해시 | `$REMOTE` = `$LOCAL` (§3 판정 ① — 고정값 아님; 브랜치 미푸시면 판정 ②-0) |
+| 1 | `git ls-remote --exit-code origin refs/heads/master` 해시 | `$REMOTE` = `$LOCAL` (§3 판정 ① — 고정값 아님; 브랜치 미푸시면 판정 ②-0) |
 | 2 | `gh run list`의 워크플로·이벤트·SHA | `ShellCheck` · `push` · headSha = `$LOCAL` |
 | 3 | 잡 구성 | `shellcheck` + `actionlint` 2개, 병렬 실행 |
 | 4 | 최종 상태 | 두 잡 모두 `success`, `--log-failed` 출력 없음 |
