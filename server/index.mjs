@@ -18,6 +18,10 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const DATA_FILE = join(HERE, 'data.json');
 const PORT = Number(process.env.PORT || 8790);
 
+// .env 로딩 — Node 내장 로더(의존성 없음). 파일이 없거나 구버전 Node면 조용히 건너뛰고 기본값 사용.
+// 저장소 루트(서버 기동 cwd)의 .env를 process.env에 적재 — PORT와 세션 상수 3종이 여기서 읽힘.
+try { process.loadEnvFile(); } catch { /* .env 없음 — 기본값 사용 */ }
+
 // ── 저장소 (파일 영속) ──
 function load() {
   if (existsSync(DATA_FILE)) {
@@ -34,9 +38,32 @@ let db = load();
 
 // ── 세션 관리 (data.json에 함께 영속 — 재시작 후에도 로그인 유지) ──
 // 보안: 원본 토큰은 절대 저장하지 않고 sha256 해시만 저장 — 파일 유출로도 세션 하이재킹 불가
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 비활성 만료 창 — 30일. 인증 요청(앱 실행 포함)마다 expiresAt이 이 값으로 미끄러짐(슬라이딩)
-const SESSION_SLIDE_MIN_MS = 24 * 60 * 60 * 1000; // 디스크 쓰기 스로틀 — 남은 수명이 하루 이상 늘어날 때만 data.json 재작성
-const SESSION_ABSOLUTE_MS = 365 * 24 * 60 * 60 * 1000; // 절대 상한 — 비활성이어도 1년 지나면 무조건 재로그인 (createdAt 기준)
+// 세션 상수 — .env에서 읽음(밀리초 정수). 기본값: 비활성 만료 창 30일 / 디스크 쓰기 스로틀 1일 / 절대 상한 1년.
+// 파싱 규칙: 정수·양수만 허용 — 빈 값은 0이 되는 함정, NaN·음수·소수도 전부 기본값으로 폴백 + 경고 출력.
+// 관계 검증: SLIDE_MIN ≤ TTL ≤ ABSOLUTE 위반 시 3개 모두 기본값으로 폴백(부분 적용으로 만료 로직 깨짐 방지).
+function intEnv(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback; // 빈 문자열은 0이 되는 함정 회피
+  const n = Number(raw);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
+    console.warn(`[tintol-server] ${name}="${raw}" 무효 — 기본값 사용`);
+    return fallback;
+  }
+  return n;
+}
+const DEF_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30일
+const DEF_SLIDE_MIN_MS = 24 * 60 * 60 * 1000; // 1일
+const DEF_ABSOLUTE_MS = 365 * 24 * 60 * 60 * 1000; // 1년
+let _ttlMs = intEnv('SESSION_TTL_MS', DEF_TTL_MS);
+let _slideMinMs = intEnv('SESSION_SLIDE_MIN_MS', DEF_SLIDE_MIN_MS);
+let _absoluteMs = intEnv('SESSION_ABSOLUTE_MS', DEF_ABSOLUTE_MS);
+if (!(_slideMinMs <= _ttlMs && _ttlMs <= _absoluteMs)) {
+  console.warn('[tintol-server] 세션 상수 관계 위반(SLIDE_MIN ≤ TTL ≤ ABSOLUTE 필요) — 3개 모두 기본값 사용');
+  _ttlMs = DEF_TTL_MS; _slideMinMs = DEF_SLIDE_MIN_MS; _absoluteMs = DEF_ABSOLUTE_MS;
+}
+const SESSION_TTL_MS = _ttlMs; // 비활성 만료 창 — 인증 요청(앱 실행 포함)마다 expiresAt이 이 값으로 미끄러짐(슬라이딩)
+const SESSION_SLIDE_MIN_MS = _slideMinMs; // 디스크 쓰기 스로틀 — 남은 수명이 이 값 이상 늘어날 때만 data.json 재작성
+const SESSION_ABSOLUTE_MS = _absoluteMs; // 절대 상한 — createdAt 기준, 지나면 연장 없이 무조건 재로그인
 function pruneExpiredSessions() {
   const now = Date.now();
   let changed = false;

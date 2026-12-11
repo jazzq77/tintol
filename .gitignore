@@ -3,6 +3,7 @@ node_modules/
 dist/
 server/data.json
 secrets/
+.env
 *.log
 android/
 ios/
