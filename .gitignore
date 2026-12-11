@@ -4,3 +4,5 @@ dist/
 server/data.json
 secrets/
 *.log
+android/
+ios/
