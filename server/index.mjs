@@ -6,7 +6,7 @@
 //   GET    /data         (Authorization: Bearer) → {events, calendars, histories}
 //   PUT    /data         (Authorization: Bearer) ← 스냅샷 저장 (항목별 서버 수신 시각 정규화 — 기기 시계 오차 제거)
 //   DELETE /account      (Authorization: Bearer) → 계정+데이터 삭제, 세션 무효화 (스토어 계정삭제 요건)
-// 저장: 서버 디렉터리의 data.json (파일 영속 — 세션은 sha256 해시로 함께 저장되어 재시작 후에도 로그인 유지). 비밀번호는 sha256 해시(데모용 — 실서비스는 bcrypt 필수, 체크리스트 참조).
+// 세션: data.json에 sha256 해시로 영속. 비활성 30일 만료(슬라이딩 — 인증 요청마다 연장, 디스크 쓰기 스로틀 1일), 절대 상한 1년. 비밀번호는 sha256 해시(데모용 — 실서비스는 bcrypt 필수, 체크리스트 참조).
 // 실행: PORT=8790 node server/index.mjs
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
@@ -34,7 +34,9 @@ let db = load();
 
 // ── 세션 관리 (data.json에 함께 영속 — 재시작 후에도 로그인 유지) ──
 // 보안: 원본 토큰은 절대 저장하지 않고 sha256 해시만 저장 — 파일 유출로도 세션 하이재킹 불가
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30일
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 비활성 만료 창 — 30일. 인증 요청(앱 실행 포함)마다 expiresAt이 이 값으로 미끄러짐(슬라이딩)
+const SESSION_SLIDE_MIN_MS = 24 * 60 * 60 * 1000; // 디스크 쓰기 스로틀 — 남은 수명이 하루 이상 늘어날 때만 data.json 재작성
+const SESSION_ABSOLUTE_MS = 365 * 24 * 60 * 60 * 1000; // 절대 상한 — 비활성이어도 1년 지나면 무조건 재로그인 (createdAt 기준)
 function pruneExpiredSessions() {
   const now = Date.now();
   let changed = false;
@@ -46,11 +48,25 @@ function pruneExpiredSessions() {
   }
   return changed;
 }
-pruneExpiredSessions(); // 적재 직후 만료 세션 정리
+if (pruneExpiredSessions()) persist(); // 적재 직후 만료 세션 정리 — 삭제가 있으면 즉시 영속 (파일에 만료 세션 잔존 방지)
 function issueSession(token, email) {
   const h = hash(token);
-  db.sessions[h] = { email, createdAt: Date.now(), expiresAt: Date.now() + SESSION_TTL_MS };
+  const now = Date.now();
+  db.sessions[h] = { email, createdAt: now, expiresAt: now + SESSION_TTL_MS, absLimitAt: now + SESSION_ABSOLUTE_MS };
   persist();
+}
+// 슬라이딩 만료 연장 — 인증 성공 요청마다 호출. 남은 수명이 하루 이상 늘어날 때만 디스크에 기록(스로틀)
+function slideSession(rawToken) {
+  const h = hash(rawToken);
+  const s = db.sessions[h];
+  if (!s) return;
+  const now = Date.now();
+  if (s.absLimitAt && now >= s.absLimitAt) return; // 절대 상한 도달 — 연장 없음(만료로 전락)
+  const next = Math.min(now + SESSION_TTL_MS, s.absLimitAt ?? now + SESSION_TTL_MS);
+  if (next - s.expiresAt >= SESSION_SLIDE_MIN_MS) {
+    s.expiresAt = next;
+    persist();
+  }
 }
 function dropSessionsFor(email) {
   for (const [h, s] of Object.entries(db.sessions)) {
@@ -131,6 +147,7 @@ function auth(req) {
     persist();
     return null;
   }
+  slideSession(raw); // 비활성 만료 연장(슬라이딩) — 스로틀 규칙에 따라 필요할 때만 디스크 기록
   return s.email;
 }
 function readBody(req) {
