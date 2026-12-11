@@ -73,7 +73,7 @@ const server = createServer(async (req, res) => {
       return json(res, 400, { error: '이메일 형식과 6자 이상 비밀번호가 필요합니다.' });
     }
     if (db.users[e]) return json(res, 409, { error: '이미 가입된 이메일입니다.' });
-    db.users[e] = { passHash: hash(p), data: { events: [], calendars: [], histories: {} } };
+    db.users[e] = { passHash: hash(p), data: { events: [], calendars: [], histories: {}, tombstones: [] } };
     persist();
     const token = randomBytes(24).toString('hex');
     tokens.set(token, e);
@@ -102,6 +102,7 @@ const server = createServer(async (req, res) => {
       events: Array.isArray(body.events) ? body.events : [],
       calendars: Array.isArray(body.calendars) ? body.calendars : [],
       histories: typeof body.histories === 'object' && body.histories !== null ? body.histories : {},
+      tombstones: Array.isArray(body.tombstones) ? body.tombstones : [], // 삭제 묘비 — 기기 간 부활 방지용으로 보존
     };
     persist();
     return json(res, 200, { saved: true });
