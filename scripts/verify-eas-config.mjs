@@ -1,7 +1,10 @@
 // EAS Update 설정 게이트 — app.json/eas.json의 필수·보류 항목을 검사한다.
-// 실행: node scripts/verify-eas-config.mjs
+// 실행: node scripts/verify-eas-config.mjs [--strict]
 // 종료 코드: 로컬 필수 항목 누락 = 1, projectId/updates.url 미기입(사용자 단계) = 0 + TODO 출력
+//           --strict: TODO가 1개라도 남으면 1 (CI 게이트용 — eas update:configure 완료를 강제)
 import { readFileSync } from 'node:fs';
+
+const STRICT = process.argv.includes('--strict');
 
 const app = JSON.parse(readFileSync('app.json', 'utf8')).expo;
 const eas = JSON.parse(readFileSync('eas.json', 'utf8'));
@@ -30,5 +33,13 @@ if (!app.extra?.eas?.projectId)
 
 for (const p of problems) console.log('FAIL:', p);
 for (const t of todos) console.log('TODO:', t);
-console.log('SUMMARY: local=%s pending=%s', problems.length ? 'FAIL' : 'OK', todos.length);
-process.exit(problems.length ? 1 : 0);
+console.log(
+  'SUMMARY: local=%s pending=%s%s',
+  problems.length ? 'FAIL' : 'OK',
+  todos.length,
+  STRICT ? ' mode=strict' : ''
+);
+// 실패 우선순위: 로컬 필수 누락(problems) > 미기입 TODO(strict 모드 한정)
+if (problems.length) process.exit(1);
+if (STRICT && todos.length) process.exit(1);
+process.exit(0);

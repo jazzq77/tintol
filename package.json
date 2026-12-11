@@ -34,7 +34,9 @@
     "verify:detail-tz": "node scripts/verify-detail-tz.mjs",
     "verify:all": "node scripts/verify-all.mjs",
     "verify:repeat-ops": "node scripts/verify-repeat-ops.mjs",
-    "verify:server": "node scripts/verify-server.mjs"
+    "verify:server": "node scripts/verify-server.mjs",
+    "verify:eas-config": "node scripts/verify-eas-config.mjs",
+    "verify:eas-config:strict": "node scripts/verify-eas-config.mjs --strict"
   },
   "private": true
 }
