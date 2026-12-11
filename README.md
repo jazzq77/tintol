@@ -1,13 +1,59 @@
 # 틴톨 (TinTol) — 폰 접속 문제 해결 체크리스트
 
-## 실행 순서
+## 설치·실행 (윈도우 퀵스타트)
 
-1. `npx expo export --platform web` — `dist/` 웹 빌드 생성
-2. `python spa-server.py` — `dist/`를 포트 8082로 서빙 (SPA fallback 내장)
-3. `make-open-8082.bat` — 방화벽 인바운드 규칙 추가 (폰 접속 허용, 관리자 권한 자동 승격)
+> 한 장 전체는 [`TINTOL_QUICKSTART_WIN.md`](TINTOL_QUICKSTART_WIN.md) · 인쇄용 [`TINTOL_QUICKSTART_WIN.html`](TINTOL_QUICKSTART_WIN.html) 참고 — 아래는 그 설치·실행 부분입니다. 폰 접속 문제는 아래 체크리스트와 진단 요약표로, 세션 상수는 다음 섹션에서 다룹니다.
 
-> 웹 빌드(`npx expo export --platform web`)로 만든 `dist/`를 `spa-server.py`(포트 8082)로 띄우고 폰에서 접속할 때 사용하는 점검 목록입니다.
-> 방화벽 규칙은 `make-open-8082.bat`(추가) / `remove-8082.bat`(삭제)로 처리하세요.
+### 준비물
+
+| 항목 | 내용 |
+|---|---|
+| **tintol-source.zip** | 소스 전체 (권장 — 검증 스크립트 포함). 대안: **tintol-web-8082.zip**은 빌드 생략 즉시 실행용 |
+| Node.js 20 이상 | 검증은 v22 LTS. 미설치면 아래 설치 방법 |
+| 압축 해제 경로 | **한글·공백 없는 짧은 경로** 권장 — 예: `C:\apps\tintol` (한글 경로는 도구마다 오동작 소지) |
+
+### Node.js 미설치 시 설치
+
+**방법 A — winget (PowerShell):**
+
+```powershell
+winget install -e --id OpenJS.NodeJS.LTS
+```
+
+**방법 B — 직접 설치:**
+
+- https://nodejs.org/ko 에서 **LTS** Windows Installer (.msi) 내려받아 실행
+- 기본값으로 전부 "다음" — npm이 함께 설치됨
+
+> **주의:** 설치 직후 실행 중인 터미널은 PATH가 갱신되지 않아 `node`를 못 찾습니다 — **새 터미널을 다시 열고** 확인하세요.
+
+```powershell
+node -v   # v22.x.x 등 출력 확인
+npm -v    # 10.x 등 출력 확인
+```
+
+### 설치 → 검증 → 실행
+
+```powershell
+# 1. 압축 해제한 폴더로 이동
+cd C:\apps\tintol
+
+# 2. 의존성 설치 (package-lock 고정 설치)
+npm ci
+
+# 3. 통합 검증 20건 (시나리오 8 + 치명적 12)
+npm run verify:all
+
+# 4. 웹 빌드
+npx expo export --platform web
+
+# 5. 로컬 서빙 (SPA fallback 지원)
+npx serve dist -l 8082
+```
+
+**실행 확인:** 브라우저에서 `http://localhost:8082` 열기 — 틴톨 화면이 뜨면 완료
+
+**방화벽 규칙**(폰 접속용)은 `make-open-8082.bat`(추가) / `remove-8082.bat`(삭제)로 처리하고, **서버 동기화 테스트**(`node server/index.mjs` 별도 기동 후 설정 탭에서 가입·로그인 → 일정 추가 시 1.5초 후 자동 백업, 다른 기기 같은 계정 로그인 시 시작 때 자동 복원)은 퀵스타트 문서의 "서버 동기화까지 테스트" 절차를 따릅니다.
 
 ## 세션 상수 (.env 설정 — `server/index.mjs`)
 
