@@ -41,7 +41,8 @@
     "verify:server-time": "node scripts/verify-server-time.mjs",
     "verify:session-persist": "node scripts/verify-session-persist.mjs",
     "verify:session-slide": "node scripts/verify-session-slide.mjs",
-    "verify:env-override": "node scripts/verify-env-override.mjs"
+    "verify:env-override": "node scripts/verify-env-override.mjs",
+    "verify:critical": "node scripts/verify-critical.mjs"
   },
   "private": true
 }

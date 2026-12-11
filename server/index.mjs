@@ -6,11 +6,11 @@
 //   GET    /data         (Authorization: Bearer) → {events, calendars, histories}
 //   PUT    /data         (Authorization: Bearer) ← 스냅샷 저장 (항목별 서버 수신 시각 정규화 — 기기 시계 오차 제거)
 //   DELETE /account      (Authorization: Bearer) → 계정+데이터 삭제, 세션 무효화 (스토어 계정삭제 요건)
-// 세션: data.json에 sha256 해시로 영속. 비활성 30일 만료(슬라이딩 — 인증 요청마다 연장, 디스크 쓰기 스로틀 1일), 절대 상한 1년. 비밀번호는 sha256 해시(데모용 — 실서비스는 bcrypt 필수, 체크리스트 참조).
+// 세션: data.json에 sha256 해시로 영속. 비활성 30일 만료(슬라이딩 — 인증 요청마다 연장, 디스크 쓰기 스로틀 1일), 절대 상한 1년. 비밀번호는 scrypt 솔트 해시(구형 sha256 사용자는 로그인 시 자동 마이그레이션). data.json은 원자적 교체(tmp+rename)로 저장.
 // 실행: PORT=8790 node server/index.mjs
 import { createServer } from 'node:http';
-import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { readFileSync, writeFileSync, existsSync, renameSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -102,9 +102,37 @@ function dropSessionsFor(email) {
   persist();
 }
 function persist() {
-  writeFileSync(DATA_FILE, JSON.stringify(db));
+  // 원자적 교체 — 쓰기 도중 크래시·정전으로도 data.json이 반쯤 쓰인 채 남지 않음 (데이터 유실 방지)
+  const tmp = `${DATA_FILE}.tmp`;
+  writeFileSync(tmp, JSON.stringify(db));
+  renameSync(tmp, DATA_FILE);
 }
 const hash = (s) => createHash('sha256').update(s).digest('hex');
+
+// ── 비밀번호 해시 (scrypt — 메모리 하드 KDF, Node 내장 · 의존성 없음) ──
+// 기존의 솔트 없는 sha256은 레인보우 테이블·무차별 대입에 취약한 치명적 결함이어서 교체.
+// 저장 형식: 'scrypt$<salt hex>$<key hex>' — 구형 저장값(64자 sha256 hex)은 로그인 성공 시 자동 재해시해 마이그레이션.
+const SCRYPT_KEYLEN = 64;
+function hashPassword(p) {
+  const salt = randomBytes(16);
+  return `scrypt$${salt.toString('hex')}$${scryptSync(p, salt, SCRYPT_KEYLEN).toString('hex')}`;
+}
+function verifyPassword(p, stored) {
+  try {
+    if (typeof stored === 'string' && stored.startsWith('scrypt$')) {
+      const [, saltHex, keyHex] = stored.split('$');
+      const expected = Buffer.from(keyHex, 'hex');
+      if (expected.length !== SCRYPT_KEYLEN) return false;
+      return timingSafeEqual(scryptSync(p, Buffer.from(saltHex, 'hex'), SCRYPT_KEYLEN), expected);
+    }
+    // 구형 sha256 경로 — 길이 대조 후 상수 시간 비교 (타이밍 누출 방지)
+    const legacy = Buffer.from(hash(p), 'hex');
+    const storedBuf = Buffer.from(stored ?? '', 'hex');
+    return storedBuf.length === legacy.length && timingSafeEqual(storedBuf, legacy);
+  } catch {
+    return false; // 형식 불일치·저장값 손상 — 인증 실패로 처리 (크래시 아님)
+  }
+}
 
 // ── 서버 수신 시각 정규화 ──
 // 기기 시계 오차를 없애기 위해 승부 기록(updatedAt/deletedAt)을 서버 시각으로 통일한다.
@@ -187,7 +215,7 @@ function readBody(req) {
   });
 }
 
-const server = createServer(async (req, res) => {
+async function handleRequest(req, res) {
   const url = req.url.split('?')[0];
   const email = auth(req);
   const user = email ? db.users[email] : null;
@@ -210,7 +238,7 @@ const server = createServer(async (req, res) => {
       return json(res, 400, { error: '이메일 형식과 6자 이상 비밀번호가 필요합니다.' });
     }
     if (db.users[e]) return json(res, 409, { error: '이미 가입된 이메일입니다.' });
-    db.users[e] = { passHash: hash(p), data: { events: [], calendars: [], histories: {}, tombstones: [] } };
+    db.users[e] = { passHash: hashPassword(p), data: { events: [], calendars: [], histories: {}, tombstones: [] } };
     persist();
     const token = randomBytes(24).toString('hex');
     issueSession(token, e); // 해시만 data.json에 영속 — 재시작 후에도 유효
@@ -221,7 +249,11 @@ const server = createServer(async (req, res) => {
   if (req.method === 'POST' && url === '/auth/login') {
     const { email: e, password: p } = await readBody(req);
     const u = db.users[e];
-    if (!u || u.passHash !== hash(p)) return json(res, 401, { error: '이메일 또는 비밀번호가 올바르지 않습니다.' });
+    if (!u || !verifyPassword(p, u.passHash)) return json(res, 401, { error: '이메일 또는 비밀번호가 올바르지 않습니다.' });
+    if (!u.passHash.startsWith('scrypt$')) { // 구형 sha256 해시 — 로그인 성공 시 scrypt로 자동 마이그레이션
+      u.passHash = hashPassword(p);
+      persist();
+    }
     const token = randomBytes(24).toString('hex');
     issueSession(token, e); // 해시만 data.json에 영속 — 재시작 후에도 유효
     return json(res, 200, { token, email: e });
@@ -254,6 +286,17 @@ const server = createServer(async (req, res) => {
   }
 
   json(res, 404, { error: 'not found' });
+}
+
+// 처리 오류를 프로세스 크래시 대신 500 응답으로 전환 — 단일 요청의 예외가 서버 전체를 죽이지 않음
+const server = createServer((req, res) => {
+  handleRequest(req, res).catch((err) => {
+    console.error('[tintol-server] 처리 오류:', err?.message ?? err);
+    try {
+      if (!res.headersSent) json(res, 500, { error: '서버 내부 오류' });
+      else res.end();
+    } catch { /* 이미 응답 완료 */ }
+  });
 });
 
 server.listen(PORT, () => console.log(`[tintol-server] listening on :${PORT}`));
