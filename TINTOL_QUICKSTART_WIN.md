@@ -51,6 +51,8 @@ npx serve dist -l 8082
 
 **실행 확인:** 브라우저에서 `http://localhost:8082` 열기 — 틴톨 화면이 뜨면 완료
 
+> 검증됨 (db6bcaf): 설치 섹션 명령·경로 표기('압축 해제한 폴더') 확정 — 새 worktree 클린 설치에서 5단계 순서대로 실측 통과(npm ci 582 패키지 → verify:all 20/20 → expo export 성공 → serve 8082 기동, SPA 라우트 200)
+
 ## 폰(아이폰·안드로이드)에서 접속
 
 | 단계 | 내용 |
