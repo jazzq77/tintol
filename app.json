@@ -48,6 +48,12 @@
       ]
     ],
     "scheme": "tintol",
+    "updates": {
+      "fallbackToCacheTimeout": 0
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "locales": {
       "ko": "./locales/ko.json"
     }
