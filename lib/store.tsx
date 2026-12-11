@@ -8,7 +8,7 @@ import { loadHistories, saveHistories } from './history-storage';
 import { loadSharedCalendars, saveSharedCalendars } from './calendar-storage';
 import { PERSONAL_CAL_ID } from './calendars';
 import { rescheduleAll } from './notifications';
-import { pushAll, pullAll, getAuth, Snapshot } from './api';
+import { pushAll, pullAll, getAuth, getClockOffset, Snapshot } from './api';
 import { mergeSnapshot } from './sync-merge';
 import { getDeviceId } from './device';
 import { loadTombstones, saveTombstones } from './tombstone-storage';
@@ -310,10 +310,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [events, sharedCalendars, histories]);
 
   // 항목 스탬프 — 병합 시 항목별 신규 승부 기준 (updatedAt + 기기 id)
+  // 시각은 서버 수신 시각 정규화에 대비해 서버 시계 도메인(local + 오프셋)으로 찍음
   const stamp = useCallback(
     <T extends { updatedAt?: number; updatedBy?: string }>(item: T): T => ({
       ...item,
-      updatedAt: Date.now(),
+      updatedAt: Date.now() + getClockOffset(),
       updatedBy: deviceIdRef.current,
     }),
     []
@@ -322,7 +323,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // 삭제 묘비 기록 — 병합 시 "삭제가 수정보다 새로우면" 항목이 부활하지 않음
   const recordTombstones = useCallback((removed: Array<{ id: string; kind: Tombstone['kind'] }>) => {
     if (removed.length === 0) return;
-    const now = Date.now();
+    const now = Date.now() + getClockOffset(); // 서버 시계 도메인 — 기기 시계 오차 무력화
     tombRef.current = [
       ...tombRef.current,
       ...removed.map((r) => ({ id: r.id, kind: r.kind, deletedAt: now, deletedBy: deviceIdRef.current })),

@@ -28,6 +28,22 @@ export async function getAuth(): Promise<AuthInfo | null> {
     return null;
   }
 }
+
+// 서버 시계 오프셋 추정 — X-Server-Time 응답 헤더에서 (서버시각 - 로컬시각)
+// 로컬 스탬프를 서버 시계 도메인으로 찍어 기기 시계 오차를 무력화. Date 헤더와 달리 CORS 노출을 서버가 허용.
+let clockOffsetMs = 0;
+export function getClockOffset(): number {
+  return clockOffsetMs;
+}
+function noteServerTime(res: Response): void {
+  const raw = res.headers.get('X-Server-Time');
+  if (!raw) return;
+  const serverMs = Number(raw);
+  if (!Number.isFinite(serverMs)) return;
+  const off = serverMs - Date.now();
+  // 응답 지연 왜곡 방지: 5초 이내 변화는 완만 평균, 그 이상(실제 시계 오차)은 즉시 채택
+  clockOffsetMs = Math.abs(off - clockOffsetMs) < 5000 ? Math.round((clockOffsetMs + off) / 2) : off;
+}
 export async function saveAuth(a: AuthInfo): Promise<void> {
   await AsyncStorage.setItem(AUTH_KEY, JSON.stringify(a));
 }
@@ -45,6 +61,7 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
       ...(init.headers ?? {}),
     },
   });
+  noteServerTime(res);
   return res;
 }
 
@@ -55,6 +72,7 @@ export async function signup(email: string, password: string): Promise<AuthInfo>
     body: JSON.stringify({ email, password }),
   });
   const body = await res.json();
+  noteServerTime(res);
   if (!res.ok) throw new Error(body.error || '가입에 실패했습니다.');
   return body as AuthInfo;
 }
@@ -66,6 +84,7 @@ export async function login(email: string, password: string): Promise<AuthInfo> 
     body: JSON.stringify({ email, password }),
   });
   const body = await res.json();
+  noteServerTime(res);
   if (!res.ok) throw new Error(body.error || '로그인에 실패했습니다.');
   return body as AuthInfo;
 }

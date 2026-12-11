@@ -37,7 +37,8 @@
     "verify:server": "node scripts/verify-server.mjs",
     "verify:eas-config": "node scripts/verify-eas-config.mjs",
     "verify:eas-config:strict": "node scripts/verify-eas-config.mjs --strict",
-    "verify:sync-merge": "node scripts/verify-sync-merge.mjs"
+    "verify:sync-merge": "node scripts/verify-sync-merge.mjs",
+    "verify:server-time": "node scripts/verify-server-time.mjs"
   },
   "private": true
 }
