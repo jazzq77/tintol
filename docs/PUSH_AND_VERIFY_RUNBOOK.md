@@ -1,15 +1,21 @@
 # 원격 연결·푸시 후 실행 절차 (④번) — 명령·기대 결과·확인 포인트
 
 > 이 문서는 저장소 실측값(2026-12-11 확인)을 기준으로 작성되었습니다.
-> - 브랜치: `master` · HEAD: `7826e97d9f344e1241eb00ece477d15f5bc86452` (단축 `7826e97`)
+> - 브랜치: `master` · HEAD 해시는 실행 시점마다 바뀌므로 이 문서에 고정값을 적지 않음 — §0의 `git rev-parse HEAD` 출력이 기대값
 > - 커밋 제목: `actionlint 설치 단계 강화: curl -fsSL --retry 3 파일 다운로드·실행 분리, test -x 존재 검증, timeout-minutes 5, set -euo pipefail — 프로세스 치환의 조용한 통과(네트워크 실패가 step 실패로 표시되지 않는 문제) 제거`
 > - 워크플로 파일: `.github/workflows/shellcheck.yml` 1개 — 워크플로 이름 **`ShellCheck`**, 트리거 push·PR(`paths: scripts/*.sh`, `.github/workflows/**`), 잡 2개: **`shellcheck`**(`Run shellcheck` 스텝), **`actionlint`**(`Install actionlint (pinned 1.7.12)` → `Run actionlint` 스텝)
 > - `<USER>`, `<REPO>`는 사용자 값으로 치환할 것
 
 ## 0. 전제 (이미 완료된 상태)
 
-- 커밋 `7826e97`이 로컬 `master`의 HEAD이고 작업 트리가 클린함(확인 완료).
+- 로컬 `master`에 커밋들이 쌓여 있고 작업 트리가 클린함(확인 완료). 기대 해시는 이 문서에 적지 않고, 아래 명령 출력으로 매번 확인합니다.
 - 아직 원격(`origin`)이 없고 GitHub 인증(gh/토큰/SSH)이 없는 상태 — 1단계부터 실행.
+- **시작 전 기록 (이후 모든 단계의 기대값):**
+  ```bash
+  git status --short              # 기대: 빈 출력 (작업 트리 클린)
+  LOCAL=$(git rev-parse HEAD)     # 푸시할 커밋 해시를 변수로 기록 (40자)
+  echo "$LOCAL"                   # ← 이 출력이 기대값. 문서에 하드코딩하지 않습니다.
+  ```
 
 ---
 
@@ -43,26 +49,24 @@ git push -u origin master
   branch 'master' set up to track 'origin/master'.
   ```
 - **확인 포인트**:
-  - 푸시된 마지막 커밋이 `7826e97`인지 — 출력의 마지막 줄 또는 직후 `git log -1 --oneline`으로 확인
+  - 푸시된 마지막 커밋이 §0에서 기록한 `$LOCAL`과 같은지 — `git log -1 --format='%H'`의 출력이 `echo "$LOCAL"`과 일치하면 통과
   - 거부 메시지(`! [rejected] ... fetch first`)가 보이면 원격에 이미 커밋이 있다는 뜻 → 트러블슈팅 §5-2
 
 ## 3단계 — 푸시 검증 (원격 SHA 일치 확인)
 
 ```bash
-git ls-remote origin master
+REMOTE=$(git ls-remote origin master | cut -f1)   # 원격이 가리키는 커밋 해시 (40자)
+echo "$REMOTE"
+[ "$LOCAL" = "$REMOTE" ] && echo "PASS: 로컬 HEAD와 원격 SHA 일치" || echo "FAIL: 불일치 — 푸시 실패 또는 다른 커밋이 올라감"
 ```
 
-- **기대 결과**:
-  ```
-  7826e97d9f344e1241eb00ece477d15f5bc86452	refs/heads/master
-  ```
-- **확인 포인트**:
-  - **40자 해시가 로컬 HEAD(`7826e97d9f344e1241eb00ece477d15f5bc86452`)와 완전히 같아야 함** — 다르면 푸시가 실패했거나 다른 커밋이 올라간 것
-  - 단축형 비교: `git ls-remote origin master | cut -c1-7` → `7826e97`
+- **기대 결과**: `PASS: 로컬 HEAD와 원격 SHA 일치` 출력, 종료 코드 0.
+- **합격/불합격 기준**: 두 40자 문자열(`$LOCAL`, `$REMOTE`)이 **완전히 같으면 PASS**, 한 글자라도 다르면 **FAIL**(푸시 실패 또는 원격에 다른 커밋이 올라간 상태).
+- **원칙**: 기대값은 항상 명령 출력(`echo "$LOCAL"`, `echo "$REMOTE"`)에서 나오는 것이고, 이 문서에는 고정 해시로 적지 않습니다.
 
 ## 4단계 — GitHub Actions 실행 확인
 
-커밋 `7826e97`에는 `.github/workflows/shellcheck.yml`이 포함되어 있고, 이 파일의 push 트리거 `paths`에 `.github/workflows/**`가 있어 **이 푸시 자체가 ShellCheck 워크플로를 실행합니다.**
+푸시된 HEAD 커밋(`$LOCAL`)에는 `.github/workflows/shellcheck.yml`이 포함되어 있고, 이 파일의 push 트리거 `paths`에 `.github/workflows/**`가 있어 **이 푸시 자체가 ShellCheck 워크플로를 실행합니다.**
 
 ### 4-A. 실행 목록 확인 (`gh run list`)
 
@@ -80,11 +84,11 @@ gh run list --repo <USER>/<REPO> --workflow shellcheck.yml --limit 5
   ```
 - **확인 포인트**:
   - 워크플로 이름이 **`ShellCheck`**로 표시되는지 (`shellcheck.yml`의 `name:` 값)
-  - event가 `push`, head SHA가 `7826e97`인지:
+  - event가 `push`, head SHA가 `$LOCAL`과 같은지:
     ```bash
     gh run list --repo <USER>/<REPO> --workflow shellcheck.yml --limit 1 --json headSha,displayTitle,event,status
     ```
-    기대 출력에 `"headSha": "7826e97d9f344e1241eb00ece477d15f5bc86452"` 포함
+    기대 출력의 `headSha` 값이 `echo "$LOCAL"` 결과와 같으면 통과 (고정 해시 아님)
 
 ### 4-B. 진행 상황 실시간 확인 (`gh run watch`)
 
@@ -119,7 +123,7 @@ gh run view <RUN_ID> --repo <USER>/<REPO> --log-failed   # 실패한 스텝의 �
 ### 4-D. 웹 UI에서 확인 (gh 없이)
 
 - URL: `https://github.com/<USER>/<REPO>/actions` → 좌측 워크플로 목록에서 **ShellCheck** → 해당 run 클릭
-- **확인 포인트**: run 상세 화면에서 `head_sha`가 `7826e97`인지, 두 잡(`shellcheck`, `actionlint`)이 모두 초록(check) 아이콘인지
+- **확인 포인트**: run 상세 화면의 `head_sha`가 §0의 `$LOCAL`과 같은지, 두 잡(`shellcheck`, `actionlint`)이 모두 초록(check) 아이콘인지
 
 ## 5. 트러블슈팅
 
@@ -162,7 +166,7 @@ gh run view <RUN_ID> --repo <USER>/<REPO> --log-failed   # 실패한 스텝의 �
 
 | # | 확인 항목 | 기대 값 |
 |---|---|---|
-| 1 | `git ls-remote origin master` 해시 | `7826e97d9f344e1241eb00ece477d15f5bc86452` (로컬 HEAD와 동일) |
-| 2 | `gh run list`의 워크플로·이벤트·SHA | `ShellCheck` · `push` · `7826e97…` |
+| 1 | `git ls-remote origin master` 해시 | `$REMOTE` = `$LOCAL` (§3의 비교가 `PASS`면 통과 — 고정값 아님) |
+| 2 | `gh run list`의 워크플로·이벤트·SHA | `ShellCheck` · `push` · headSha = `$LOCAL` |
 | 3 | 잡 구성 | `shellcheck` + `actionlint` 2개, 병렬 실행 |
 | 4 | 최종 상태 | 두 잡 모두 `success`, `--log-failed` 출력 없음 |
