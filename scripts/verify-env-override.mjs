@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync, copyFileSync, writeFileSync, readFileSync } from '
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import net from 'node:net';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -166,6 +167,50 @@ const stop = async (srv, dir) => { await stopKeep(srv); rmSync(dir, { recursive:
     check('E4 관계 위반 → ABSOLUTE 기본값 1년', Math.abs(s.absLimitAt - Date.now() - 365 * DAY) < 5000, `diff=${Math.round((s.absLimitAt - Date.now()) / DAY)}일`);
   } catch (e) { fail++; console.error('  (FAIL) 경로 4 실행 오류:', e.message); }
   await stop(srv, dir);
+}
+
+// ── 경로 5: 슬라이딩 스로틀 경계값 (SLIDE_MIN=1일 기본값 그대로 — 가상 시계 주입, 실제 대기 없음) ──
+// 서버 연산자 확인(서버 93행): if (next - s.expiresAt >= SESSION_SLIDE_MIN_MS) — 등호 포함.
+// slide의 의미 = TTL 연장 + data.json 재작성(토큰 재발급 아님 — 토큰 불변).
+// 서버의 Date.now를 clock-freeze.cjs 프리로드로 T0에 고정해 판정 시점의 now를 상수화 —
+// 연장량 gain = min(now+TTL, absLimitAt) − expiresAt이 1ms 단위로 정확히 통제됨 (sleep·실시간 대기 없음).
+// 세션은 issueSession과 동일 구조로 data.json에 직접 주입(토큰 해시만 서버와 일치시킴) — 서버 코드는 수정하지 않음.
+{
+  console.log('\n[경로 5] 슬라이딩 스로틀 경계값 (SLIDE_MIN=1일 · 가상 시계 주입)');
+  const T0 = Date.now();
+  const runCase = async (name, gainMs, expectSlide) => {
+    const dir = mkdtempSync(join(tmpdir(), 'envov5-'));
+    const port = await getFreePort();
+    let srv;
+    try {
+      copyFileSync(join(ROOT, 'server', 'index.mjs'), join(dir, 'index.mjs'));
+      writeFileSync(join(dir, 'clock-freeze.cjs'), 'Date.now = () => Number(process.env.FROZEN_NOW_MS);\n');
+      const token = `slide-boundary-${gainMs}`;
+      const tokenHash = createHash('sha256').update(token).digest('hex');
+      const expiresAt0 = T0 + 30 * DAY - gainMs; // gain = min(T0+TTL, abs) − expiresAt = 정확히 gainMs
+      writeFileSync(join(dir, 'data.json'), JSON.stringify({
+        users: { 'slide@test.local': { passHash: 'unused', data: { events: [], calendars: [], histories: {}, tombstones: [] } } },
+        sessions: { [tokenHash]: { email: 'slide@test.local', createdAt: T0, expiresAt: expiresAt0, absLimitAt: T0 + 365 * DAY } },
+      }));
+      const srv2 = spawn('node', ['-r', './clock-freeze.cjs', 'index.mjs'], {
+        cwd: dir,
+        env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(port), FROZEN_NOW_MS: String(T0) },
+        stdio: 'ignore',
+      });
+      srv = srv2;
+      await waitUp(port, srv);
+      const res = await fetch(`http://127.0.0.1:${port}/data`, { headers: { Authorization: `Bearer ${token}` } });
+      check(`${name} — 인증 요청 200`, res.status === 200, `status=${res.status}`);
+      const after = readSessions(dir)[tokenHash].expiresAt;
+      const slid = after !== expiresAt0; // 디스크에 기록됐는지 = 슬라이드 발생 여부
+      check(`${name} — 기대: ${expectSlide ? '연장(디스크 기록)' : '연장 없음(디스크 미기록)'}`, slid === expectSlide, `expiresAt ${expiresAt0} → ${after}`);
+      if (expectSlide) check(`${name} — 연장 후 만료 = T0+TTL(30일)`, Math.abs(after - (T0 + 30 * DAY)) < 1, `diff=${after - (T0 + 30 * DAY)}ms`);
+    } catch (e) { fail++; console.error(`  (FAIL) ${name} 실행 오류:`, e.message); }
+    await stop(srv, dir);
+  };
+  await runCase('B-a 경계 미달(1일−1ms)', DAY - 1, false); // >= 연산자: 미달 → 미기록
+  await runCase('B-b 경계 정확히 1일', DAY, true);          // >= 연산자: 등호 포함 → 기록
+  await runCase('B-c 경계 초과(1일+1ms)', DAY + 1, true);   // 초과 → 기록
 }
 
 console.log(`\nSUMMARY: ${pass} PASS / ${fail} FAIL`);
