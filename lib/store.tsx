@@ -8,6 +8,7 @@ import { loadHistories, saveHistories } from './history-storage';
 import { loadSharedCalendars, saveSharedCalendars } from './calendar-storage';
 import { PERSONAL_CAL_ID } from './calendars';
 import { rescheduleAll } from './notifications';
+import { pushAll, pullAll, getAuth, Snapshot } from './api';
 
 interface ToastInfo {
   kind: ToastKind;
@@ -280,6 +281,37 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [scope, setScopeState] = useState<RepeatScope | null>(null);
   const seqRef = useRef(0);
 
+  // ── 자동 동기화 상태 ──
+  const pullingRef = useRef(false); // pull 중 push 스킵 (루프 방지)
+  const bootSyncRef = useRef(false); // 시작 pull 시도 전 push 금지 (구형 로컬이 서버를 덮는 것 방지)
+  const snapshotRef = useRef<Snapshot>({ events: [], calendars: [], histories: {} });
+  const lastSyncJsonRef = useRef<string | null>(null); // 마지막 동기화 내용 — 동일하면 push 스킵 (루프 방지)
+  const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // 최신 스냅샷 유지 — push 시 이 참조값 사용
+  useEffect(() => {
+    snapshotRef.current = { events, calendars: sharedCalendars, histories };
+  }, [events, sharedCalendars, histories]);
+
+  // 일정 저장·수정·삭제 후 자동 백업 — 1.5초 디바운스, fire-and-forget (네트워크 실패가 로컬 저장을 막지 않음)
+  const scheduleSync = useCallback(() => {
+    if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+    pushTimerRef.current = setTimeout(() => {
+      const json = JSON.stringify(snapshotRef.current);
+      if (json === lastSyncJsonRef.current) return; // pull로 받은 내용과 동일 — push 스킵 (루프 방지)
+      getAuth()
+        .then((a) => {
+          if (!a || pullingRef.current) return; // 로그아웃·가져오기 중 — 조용히 스킵
+          return pushAll(snapshotRef.current).then(() => {
+            lastSyncJsonRef.current = json;
+          });
+        })
+        .catch(() => {
+          /* 오프라인·서버 꺼짐 — 조용히 스킵 (다음 변경 시 재시도) */
+        });
+    }, 1500);
+  }, []);
+
   const fireToast = useCallback((kind: ToastKind) => {
     seqRef.current += 1;
     setToast({ kind, seq: seqRef.current });
@@ -417,6 +449,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
     [persistEvents, persistHistories, persistCalendars]
   );
+
+  // 앱 시작 시 자동 복원 — 로그인 상태에서 서버 스냅샷을 가져와 로컬 교체 (최초 1회)
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const a = await getAuth();
+        if (!a || !alive) return; // 로그아웃 상태 — 조용히 스킵
+        pullingRef.current = true;
+        const snap = await pullAll();
+        if (!alive) return;
+        lastSyncJsonRef.current = JSON.stringify(snap); // 받은 내용은 push하지 않음 (루프 방지)
+        restoreSnapshot(snap);
+      } catch {
+        /* 서버 꺼짐·오프라인 — 조용히 스킵 */
+      } finally {
+        pullingRef.current = false;
+        bootSyncRef.current = true; // 시작 pull 완료 후부터 push 허용
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // 최초 마운트 1회만 실행 — restoreSnapshot은 안정적 useCallback(의존성 모두 stable)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 로컬 데이터 변경 → 자동 백업 예약 (하이드레이션·시작 pull 완료 후에만)
+  useEffect(() => {
+    if (!eventsHydratedRef.current || !histHydratedRef.current || !calHydratedRef.current) return;
+    if (!bootSyncRef.current) return;
+    scheduleSync();
+  }, [events, histories, sharedCalendars, scheduleSync]);
 
   const value: StoreValue = {
     events,
