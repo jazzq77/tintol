@@ -1,0 +1,150 @@
+# 틴톨 (TinTol) — 폰 접속 문제 해결 체크리스트
+
+## 실행 순서
+
+1. `npx expo export --platform web` — `dist/` 웹 빌드 생성
+2. `python spa-server.py` — `dist/`를 포트 8082로 서빙 (SPA fallback 내장)
+3. `make-open-8082.bat` — 방화벽 인바운드 규칙 추가 (폰 접속 허용, 관리자 권한 자동 승격)
+
+> 웹 빌드(`npx expo export --platform web`)로 만든 `dist/`를 `spa-server.py`(포트 8082)로 띄우고 폰에서 접속할 때 사용하는 점검 목록입니다.
+> 방화벽 규칙은 `make-open-8082.bat`(추가) / `remove-8082.bat`(삭제)로 처리하세요.
+
+PC(Windows)에서 틴톨 웹 서버(`spa-server.py`, 포트 8082)를 띄우고 폰에서 접속할 때, 서버에서부터 바깥쪽으로 순서대로 점검하는 체크리스트입니다. 규칙 이름·포트·파일명은 이 프로젝트 실제 값 그대로입니다.
+
+## 폰 접속 안 될 때 체크리스트 (서버 → 바깥 순서)
+
+### 1. 서버 프로세스가 살아 있는가
+
+```cmd
+tasklist | findstr python
+```
+
+**통과**: `python.exe ... Console` 행이 보임.
+**실패 시**: 프로젝트 루트에서 `python spa-server.py` 다시 실행. 콘솔 창이 닫히면 서버도 꺼지므로, 창을 최소화만 하고 닫지 마세요. 다시 띄울 때 "Address already in use"가 뜨면 이전 프로세스가 남은 것 — `taskkill /f /im python.exe` 후 재실행(주의: 파이썬 프로세스 전체가 죽습니다).
+
+### 2. 포트가 리스닝 중이고, 0.0.0.0으로 바인딩됐는가 (가장 흔한 원인)
+
+```cmd
+netstat -ano | findstr :8082
+```
+
+또는 PowerShell:
+
+```powershell
+Get-NetTCPConnection -LocalPort 8082 | Format-Table LocalAddress,LocalPort,State,OwningProcess
+```
+
+**통과**: `TCP    0.0.0.0:8082    ...    LISTENING` — **0.0.0.0**이어야 함.
+**실패 시**:
+- `127.0.0.1:8082`만 보임 → `spa-server.py` 마지막 줄이 `S(('127.0.0.1', 8082), H)` 상태. 폰 접속용으론 `S(('', 8082), H)`로 고쳐야 합니다(프로젝트 사본에는 이미 `''`로 반영돼 있음). 고친 뒤 서버 재시작.
+- 아무것도 안 보임 → 서버가 안 떠 있는 것. 1번으로.
+
+### 3. PC 자신에서 로컬 접속이 되는가
+
+```cmd
+curl -o NUL -w "%{http_code}" http://127.0.0.1:8082/
+```
+
+**통과**: `200` 출력.
+**실패 시**: 2번으로 돌아가 리스닝 상태 확인. curl이 없는 구버전 Windows라면 브라우저에서 `http://127.0.0.1:8082`로 확인해도 동일합니다.
+
+### 4. PC 자신의 내부 IP로도 접속되는가 (방화벽 통과 여부의 분기점)
+
+1단계에서 확인한 본인 IP로:
+
+```cmd
+curl -o NUL -w "%{http_code}" http://192.168.x.x:8082/
+```
+
+**통과**: `200` → 서버·방화벽 모두 정상. 폰만 문제 → 6번부터.
+**실패 시**: 방화벽 문제 가능성 높음 → 5번으로.
+
+### 5. 방화벽 규칙과 네트워크 프로필 확인
+
+규칙 존재 확인(이미 `make-open-8082.bat`로 추가했을 것):
+
+```cmd
+netsh advfirewall firewall show rule name="TinTol Web 8082"
+```
+
+**통과**: `Enabled: Yes` · `Direction: In` · `Protocol: TCP` · `LocalPort: 8082` · `Profiles: 개인(Private)`.
+**실패 시**: 규칙이 없으면 `make-open-8082.bat` 재실행(관리자 승격 자동).
+
+네트워크 프로필이 Private인지 확인(PowerShell):
+
+```powershell
+Get-NetConnectionProfile
+```
+
+**통과**: 현재 Wi-Fi의 `NetworkCategory: Private`.
+**실패 시**(Public): 설정 → 네트워크 및 인터넷 → Wi-Fi → 연결된 네트워크 → **개인 네트워크**로 변경. 공용으로 쓰고 싶다면 규칙을 `profile=any`로 재생성:
+
+```cmd
+netsh advfirewall firewall delete rule name="TinTol Web 8082"
+netsh advfirewall firewall add rule name="TinTol Web 8082" dir=in action=allow protocol=TCP localport=8082 profile=any
+```
+
+백신(카스퍼스키·AVG 등)이 자체 방화벽을 끼워 넣는 경우도 있습니다 — 그런 백신이 설치돼 있으면 그 프로그램의 방화벽 설정에서 8082 허용을 확인하세요.
+
+### 6. PC와 폰이 같은 서브넷인지
+
+```cmd
+ipconfig
+```
+
+**통과**: "무선 LAN 어댑터 Wi-Fi"의 IPv4(예: `192.168.0.14`)와 폰 설정의 Wi-Fi IP가 **앞 3자리까지 같음**(예: 폰 `192.168.0.23`). 서브넷 마스크가 `255.255.255.0` 기준.
+**실패 시**:
+- 폰이 모바일 데이터나 다른 Wi-Fi에 붙어 있음 → 같은 SSID에 연결.
+- PC가 이더넷+Wi-Fi 둘 다면 여러 IPv4가 나오는데, 폰과 같은 대역의 **공유기가 준 주소**를 써야 합니다.
+- `127.0.0.1`, VPN 가상 어댑터 주소는 제외 → VPN 켜져 있으면 끄고 재시도(아래 8번).
+
+### 7. 폰 브라우저에서 접속
+
+폰 Wi-Fi 설정에서 본인 IP 확인 후, 폰 브라우저에서:
+
+```
+http://192.168.x.x:8082
+```
+
+**통과**: 틴톨 화면이 뜸 → 완료. 딥 라우트(`/settings`)도 열어보세요.
+**실패 시**: 아래 8·9번으로. 폰 브라우저가 `http://`를 차단하고 자동으로 `https://`로 바꾸는 경우가 있어요(주소창에 전부 직접 입력, HSTS 캐시 의심 시 시크릿 모드).
+
+### 8. 공유기 문제 (AP 격리·게스트·대역 분리)
+
+같은 Wi-Fi인데 4번(PC 본인 IP)은 되고 7번(폰)만 안 되면 공유기가 의심입니다.
+
+- **AP(클라이언트) 격리**: 공유기 관리 페이지(보통 `192.168.0.1`·`192.168.1.1`) → 무선 설정에서 "AP 격리", "클라이언트 격리", "Wireless Isolation", "게스트 네트워크 격리" 항목 확인 → **해제**.
+- **게스트 Wi-Fi**: PC와 폰이 같은 SSID인지 다시 확인 — 게스트는 본 네트워크와 격리된 경우가 많습니다.
+- **2.4/5GHz 분리**: 공유기에서 `SSID_5G`처럼 이름을 나눠 둔 경우 같은 공유기라도 못 볼 수 있습니다. 가능하면 둘 중 하나에 맞추거나 밴드를 통일.
+
+### 9. VPN·보안 소프트웨어
+
+- VPN 클라이언트(회사 VPN 포함)가 켜져 있으면 끄고 `ipconfig`를 다시 확인 — 가상 어댑터 주소가 추가돼 접속이 꼬입니다.
+- 백신·보안 소프트의 "네트워크 보호" 기능이 외부 기기 접근을 막는 경우가 있습니다(5번과 연결).
+
+### 10. IP가 바뀌었는지 (DHCP)
+
+공유기 재부팅·기기 재접속 후 내부 IP는 언제든 바뀔 수 있습니다.
+
+```cmd
+ipconfig
+```
+
+이전에 접속됐던 주소가 안 되면 이 명령 출력의 현재 IPv4로 다시 접속하세요. 자주 바뀌면 공유기에서 "DHCP 고정 할당(주소 예약)"으로 PC IP를 고정하는 방법도 있습니다.
+
+## 진단 요약표
+
+| 순서 | 확인 | 명령 | 통과 기준 | 실패 시 조치 |
+|---|---|---|---|---|
+| 1 | 프로세스 | `tasklist \| findstr python` | python.exe 존재 | `python spa-server.py` 재실행 |
+| 2 | 리스닝·바인딩 | `netstat -ano \| findstr :8082` | `0.0.0.0:8082 LISTENING` | `spa-server.py`의 `S(('', 8082), H)` 확인 후 재시작 |
+| 3 | 로컬 접속 | `curl -o NUL -w "%{http_code}" http://127.0.0.1:8082/` | `200` | 2번으로 |
+| 4 | 내부 IP 접속 | `curl http://<내IP>:8082/` | `200` | 5번(방화벽)으로 |
+| 5 | 방화벽·프로필 | `netsh ...show rule name="TinTol Web 8082"` / `Get-NetConnectionProfile` | 규칙 Yes + Private | bat 재실행 / 프로필 Private 변경 |
+| 6 | 같은 서브넷 | `ipconfig` ↔ 폰 IP 비교 | 앞 3자리 동일 | 같은 SSID 연결, 데이터 끔 |
+| 7 | 폰 접속 | 폰 브라우저 `http://<내IP>:8082` | 앱 화면 | 8·9번으로 |
+| 8 | 공유기 | 관리 페이지 | AP 격리 해제, 같은 SSID | 격리 해제·대역 통일 |
+| 9 | VPN·백신 | VPN 종료 | 끄고 재시도 | 백신 방화벽에서 8082 허용 |
+| 10 | IP 변경 | `ipconfig` 재실행 | 현재 IP로 접속 | 공유기 DHCP 고정 할당 |
+
+대부분의 실패는 2번(127.0.0.1 바인딩)과 5번(방화벽·공용 프로필)에서 발생합니다 — 폰까지 갈 필요 없이 4번에서 걸러지므로, 순서대로만 따라가면 어디가 문제인지 바로 좁혀집니다.
