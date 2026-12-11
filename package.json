@@ -32,7 +32,7 @@
     "web": "expo start --web",
     "verify:scenarios": "node scripts/verify-scenarios.mjs",
     "verify:detail-tz": "node scripts/verify-detail-tz.mjs",
-    "verify:all": "node scripts/verify-all.mjs",
+    "verify:all": "node scripts/verify-all.mjs && node scripts/verify-critical.mjs",
     "verify:repeat-ops": "node scripts/verify-repeat-ops.mjs",
     "verify:server": "node scripts/verify-server.mjs",
     "verify:eas-config": "node scripts/verify-eas-config.mjs",
