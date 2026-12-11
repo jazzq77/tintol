@@ -28,7 +28,7 @@
 - [x] 앱 아이콘 1024×1024 — 라인아트 A안(흰 바탕·코발트) 적용, 적응형 3종·스플래시·파비콘 동시 갱신 (커밋 `9642086`)
 - [x] 스토어 설명 5개 언어 확정 — `stores/metadata-ko.md` 외 en/ja/zh-CN/zh-TW, 글자수 검증 5/5 OK (커밋 `9e9512d`~`f7debca`)
 - [x] 개인정보 처리방침 페이지 초안 — `stores/privacy-policy.html` (한국어+영어, 커밋 `094e4c8`); **웹 호스팅 후 URL을 스토어에 입력하는 것만 남음**
-- [ ] **개인정보 처리방침 페이지 URL** (웹 호스팅 필요 — 스토어 공통 필수, 사용자 실행)
+- [ ] **개인정보 처리방침 페이지 URL** (웹 호스팅 필요 — 스토어 공통 필수, 사용자 실행) — 절차 문서: `docs/PRIVACY_POLICY_HOSTING.md` (GitHub Pages 기준, 절차 A 권장)
 - [ ] iOS: 개인정보 라벨(App Privacy) 응답 — 수집 항목: 이메일(계정), 일정 데이터(백업) → "App에서 수집" 체크
 - [ ] Android: Data safety 폼 — 수집·저장 항목과 삭제 URL(`DELETE /account` 대응) 명시
 
