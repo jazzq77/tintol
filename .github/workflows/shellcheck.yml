@@ -1,0 +1,34 @@
+name: ShellCheck
+
+on:
+  push:
+    paths:
+      - 'scripts/*.sh'
+      - '.github/workflows/**'
+  pull_request:
+    paths:
+      - 'scripts/*.sh'
+      - '.github/workflows/**'
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run shellcheck
+        run: shellcheck -x -S style scripts/*.sh
+
+  actionlint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install actionlint (pinned 1.7.12)
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/actionlint
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash -o /tmp/download-actionlint.bash
+          bash /tmp/download-actionlint.bash 1.7.12 /tmp/actionlint
+          test -x /tmp/actionlint/actionlint
+      - name: Run actionlint
+        run: /tmp/actionlint/actionlint -no-color .github/workflows/*.y*ml

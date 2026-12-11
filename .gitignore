@@ -6,3 +6,4 @@ secrets/
 *.log
 android/
 ios/
+/actionlint
