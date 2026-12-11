@@ -13,7 +13,7 @@
 
 ## 1. 절차 A (권장) — 별도 소규모 공개 저장소로 호스팅
 
-앱 소스를 공개하지 않고 처리방침 페이지만 발행하는 방법입니다.
+앱 소스를 공개하지 않고 처리방침 페이지만 발행하는 방법입니다. 2~3단계(파일 복사·진입 파일·`.nojekyll`)는 한 번에 자동 생성할 수 있습니다: `bash scripts/prepare-privacy-pages.sh [출력_디렉터리]` (기본 `dist-privacy`, git을 만지지 않음).
 
 1. **새 공개 저장소 생성** — GitHub 우상단 `+` → **New repository** → 이름 지정(예: `tintol-privacy`) → Visibility를 **Public**으로 선택 → **Create repository**.
 2. **파일 복사** — 이 저장소의 `stores/privacy-policy.html`을 새 저장소에 그대로 올립니다(웹 UI에서 "Add file → Upload files" 또는 로컬 복사).
