@@ -21,8 +21,9 @@ export async function saveBackupToFolder(data: BackupData): Promise<string | nul
   let dir: Directory;
   try {
     dir = await Directory.pickDirectoryAsync();
-  } catch {
-    return null; // 폴더 선택 취소
+  } catch (e) {
+    if (e instanceof Error && /cancel/i.test(e.message)) return null; // 사용자가 폴더 선택을 취소
+    throw new Error('이 폰에서 폴더 선택 창을 열지 못했어요. ‘백업 파일 보내기’를 이용해 주세요.');
   }
   const name = fileName();
   const file = dir.createFile(name, 'application/json');
