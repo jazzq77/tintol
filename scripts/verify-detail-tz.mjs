@@ -30,9 +30,10 @@ localStorage.setItem('tintol:events:v1', JSON.stringify([
 `;
 
 async function run(browserTZLabel, browserTZ) {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: browserTZ });
   const page = await context.newPage();
+  await page.clock.setFixedTime(new Date('2026-12-14T13:00:00Z')); // 앱은 오늘 날짜로 열리므로 시드 날짜에 고정 (서울·뉴욕 모두 14일)
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
 

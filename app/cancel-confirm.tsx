@@ -3,7 +3,7 @@
 // 데이터: pendingChanges{field, from, to} (예: 종료 시간 변경 · 제목 변경)
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { BottomSheet, StatusBar } from '@/components/components';
+import { BottomSheet } from '@/components/components';
 import { C } from '@/lib/tokens';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
@@ -20,8 +20,7 @@ export default function CancelConfirmScreen() {
 
   return (
     <View style={s.fill}>
-      <StatusBar />
-      <BottomSheet>
+      <BottomSheet onClose={keepEditing}>
         <Text style={s.sheetTitle}>작성 중인 일정을 버릴까요?</Text>
         <Text style={s.sheetBody}>저장하지 않은 내용은 사라집니다.</Text>
         <View style={s.eventBox}>

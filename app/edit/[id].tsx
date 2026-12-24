@@ -1,7 +1,7 @@
 // SCR-07 편집 화면(기존 값 채움) / SCR-08 제목 입력 중 — 시작/종료·반복·알림·시간대 선택기 동작 연결 버전
 // 전이: 저장 → 목록(토스트) · 반복 일정 변경 저장 → /repeat-scope (SCR-22 범위 선택 선행)
 // 취소(변경 있음) → /cancel-confirm(pendingChanges) /(없음) → 복귀 · 일정 삭제 → /delete-confirm
-import React, { useState } from 'react';
+import React, { useRef } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { DeleteButton, EditHeader, HomeBar, StatusBar } from '@/components/components';
 import {
@@ -22,10 +22,10 @@ export default function EditScreen() {
   const store = useStore();
   const event = store.events.find((e) => e.id === id);
 
-  // SCR-08: 제목 입력 중 상태
-  const [typing, setTyping] = useState(false);
-  const initial = event ? eventToFormValues(event) : defaultFormValues(store.selectedDate);
+  const initial = event ? eventToFormValues(event, occ) : defaultFormValues(store.selectedDate);
   const [values, patch] = useEventFormValues(initial);
+
+  const savedRef = useRef(false); // 저장을 두 번 눌러도 한 번만 처리
 
   if (!event) {
     return (
@@ -36,13 +36,12 @@ export default function EditScreen() {
     );
   }
 
-  const diffs = formDiffs(values, event, store.sharedCalendars);
+  const diffs = formDiffs(values, event, store.sharedCalendars, occ);
   const changed = diffs.length > 0;
   const canSave = values.title.trim().length > 0;
-  const repeatChanged = diffs.some((d) => d.field === '반복');
 
   const save = () => {
-    if (!canSave) return;
+    if (!canSave || savedRef.current) return;
     // 반복 일정의 변경 저장은 SCR-22 적용 범위 선택 선행 (스펙 시트·확인 규칙)
     if (event.repeat !== '없음' && changed) {
       const fields = formToEventFields(values);
@@ -70,13 +69,19 @@ export default function EditScreen() {
       });
       return;
     }
+    if (!changed) {
+      router.back();
+      return;
+    }
+    savedRef.current = true;
+    store.setDate(values.date);
     store.updateEvent(event.id, formToEventFields(values));
     router.dismissTo('/');
   };
 
   const cancel = () => {
     if (!changed) {
-      router.dismissTo('/'); // 변경 없음 → 상세/목록 복귀
+      router.back(); // 변경 없음 → 상세 복귀
       return;
     }
     const d = diffs[0]; // SCR-20 pendingChanges — 첫 변경 필드 표시
@@ -95,10 +100,9 @@ export default function EditScreen() {
           values={values}
           patch={patch}
           isNew={false}
-          onTitleTyping={() => setTyping(true)}
         />
         <View style={s.delWrap}>
-          <DeleteButton onPress={() => router.push({ pathname: '/delete-confirm', params: { id: event.id } })} />
+          <DeleteButton onPress={() => router.push({ pathname: '/delete-confirm', params: { id: event.id, ...(occ ? { occ } : {}) } })} />
         </View>
       </ScrollView>
       <HomeBar />

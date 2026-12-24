@@ -6,7 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   DateHeader,
   EmptyCard,
-  EventRow,
+  DayEventList,
   HistorySection,
   HomeBar,
   ListHeader,
@@ -17,36 +17,18 @@ import {
 } from '@/components/components';
 import { useStore } from '@/lib/store';
 import { C } from '@/lib/tokens';
-import { emptyMessage, shiftISO } from '@/lib/date';
-import { isOccurrenceOn } from '@/lib/repeat-ops';
+import { emptyMessage, shiftISO, todayISO } from '@/lib/date';
+import { eventsOn } from '@/lib/day-events';
 import { useRouter } from 'expo-router';
 
 export default function TodayScreen() {
   const router = useRouter();
   const store = useStore();
-  const { events, histories, selectedDate, toast } = store;
+  const { events, selectedDate, toast } = store;
+  const today = todayISO();
 
-  // 회차 전개: 반복 일정은 규칙에 맞는 날짜에 가상 회차로 표시 (exDates·종료 조건 반영)
-  const dayEvents = useMemo(() => {
-    const out: { row: typeof events[number]; baseId: string; occ?: string }[] = [];
-    for (const e of events) {
-      if (e.repeat === '없음') {
-        if (e.date === selectedDate) out.push({ row: e, baseId: e.id });
-      } else if (isOccurrenceOn(e, selectedDate)) {
-        out.push({ row: { ...e, date: selectedDate }, baseId: e.id, occ: selectedDate });
-      }
-    }
-    out.sort((a, b) => {
-      if (a.row.allDay !== b.row.allDay) return a.row.allDay ? -1 : 1; // 종일 먼저
-      if (a.row.start !== b.row.start) return a.row.start < b.row.start ? -1 : 1;
-      return a.baseId < b.baseId ? -1 : 1;
-    });
-    return out;
-  }, [events, selectedDate]);
-  const history = histories[selectedDate] ?? [];
+  const dayEvents = useMemo(() => eventsOn(events, selectedDate), [events, selectedDate]);
   const empty = dayEvents.length === 0;
-
-  const openDetail = (id: string) => router.push({ pathname: '/detail/[id]', params: { id } });
 
   return (
     <View style={s.root}>
@@ -56,10 +38,15 @@ export default function TodayScreen() {
         onAdd={() => router.push({ pathname: '/new-event', params: { date: selectedDate } })}
       />
       <View style={s.weekNav}>
-        <Pressable onPress={() => store.setDate(shiftISO(selectedDate, -7))} hitSlop={8}>
+        {selectedDate !== today && (
+          <Pressable onPress={() => store.setDate(today)} hitSlop={8}>
+            <Text style={s.todayBtn}>오늘로</Text>
+          </Pressable>
+        )}
+        <Pressable onPress={() => store.setDate(shiftISO(selectedDate, -7))} hitSlop={14}>
           <Text style={s.weekNavBtn}>‹</Text>
         </Pressable>
-        <Pressable onPress={() => store.setDate(shiftISO(selectedDate, 7))} hitSlop={8}>
+        <Pressable onPress={() => store.setDate(shiftISO(selectedDate, 7))} hitSlop={14}>
           <Text style={s.weekNavBtn}>›</Text>
         </Pressable>
       </View>
@@ -72,22 +59,9 @@ export default function TodayScreen() {
             onAdd={() => router.push({ pathname: '/new-event', params: { date: selectedDate } })}
           />
         ) : (
-          <View style={{ marginTop: 4 }}>
-            {dayEvents.map(({ row, baseId, occ }) => (
-              <EventRow
-                key={occ ? `${baseId}@${occ}` : row.id}
-                event={row}
-                highlight={!occ && row.id === store.restoredId}
-                onPress={() =>
-                  occ
-                    ? router.push({ pathname: '/detail/[id]', params: { id: baseId, occ } }) // 회차 상세 — 삭제·범위는 해당 회차 기준
-                    : openDetail(baseId)
-                }
-              />
-            ))}
-          </View>
+          <DayEventList list={dayEvents} highlightId={store.restoredId} />
         )}
-        <HistorySection entries={history} date={selectedDate} onViewAll={() => {}} />
+        <HistorySection events={events} date={selectedDate} onViewAll={() => router.push('/decade')} />
       </ScrollView>
       <TabBar />
       <HomeBar />
@@ -110,5 +84,6 @@ const s = StyleSheet.create({
     paddingHorizontal: 20,
     marginTop: 8,
   },
+  todayBtn: { fontSize: 14, fontWeight: '700', color: C.navy, lineHeight: 24 },
   weekNavBtn: { fontSize: 18, fontWeight: '700', color: C.sub },
 });

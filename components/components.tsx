@@ -2,29 +2,31 @@
 import React, { useEffect } from 'react';
 import { useRouter } from 'expo-router';
 import {
+  KeyboardAvoidingView,
+  Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, F, R, S } from '@/lib/tokens';
-import { Event, HistoryEntry } from '@/lib/types';
+import { Event } from '@/lib/types';
+import { DayEvent, sameDayAcrossYears } from '@/lib/day-events';
 import { ToastKind } from '@/lib/types';
 import { dayNum, monthLabel, dayTitle, weekdayChar, weekOf } from '@/lib/date';
 import { tzLabel } from '@/lib/timezones';
+import { shiftISO, spanDays } from '@/lib/repeat-ops';
 import { repeatSummary } from '@/lib/repeat';
 import { useStore } from '@/lib/store';
-import { calendarLabel } from '@/lib/calendars';
+import { calendarColor, calendarLabel } from '@/lib/calendars';
 
-/* C-01 상태바 — 좌측 9:41 · 우측 ●● ▬ */
+/* C-01 상태바 자리 — 실제 상태바(시계·배터리) 높이만큼 비움 */
 export function StatusBar() {
-  return (
-    <View style={st.status}>
-      <Text style={[st.statusTxt, { fontWeight: '700' }]}>9:41</Text>
-      <Text style={st.statusTxt}>●● ▬</Text>
-    </View>
-  );
+  return <View style={{ height: useSafeAreaInsets().top }} />;
 }
 
 /* C-02 날짜 헤더 — 월 라벨 + 큰 날짜 제목 + ＋ 버튼(52×52 남색) */
@@ -82,10 +84,17 @@ export function EventRow({
 }) {
   const cals = useStore().sharedCalendars;
   const calName = calendarLabel(event.calendarId, cals);
-  const sub = event.allDay ? calName : `${event.start}–${endOf(event)} · ${calName}`;
+  const multiDay = !!event.endDate && event.endDate > event.date && event.repeat === '없음';
+  const range = multiDay
+    ? `${shortDateOf(event.date)} – ${shortDateOf(event.endDate!)}`
+    : event.allDay
+      ? ''
+      : `${event.start}–${event.end}`;
+  const sub = [range, calName, event.location].filter(Boolean).join(' · ');
   return (
     <View>
       <Pressable style={[st.ev, highlight && { backgroundColor: C.restoredRow }]} onPress={onPress}>
+        <View style={[st.evDot, { backgroundColor: calendarColor(event.calendarId, cals) }]} />
         <Text style={st.evTime}>{event.allDay ? '종일' : event.start}</Text>
         <View style={{ flex: 1 }}>
           <Text style={st.evTitle} numberOfLines={1}>
@@ -101,52 +110,59 @@ export function EventRow({
   );
 }
 
-function endOf(ev: Event): string {
-  return ev.end;
+/* 일정 행 목록 — 오늘·캘린더 공용. 누르면 상세로 (반복 일정은 해당 회차 기준) */
+export function DayEventList({ list, highlightId }: { list: DayEvent[]; highlightId?: string | null }) {
+  const open = useOpenEvent();
+  return (
+    <View style={{ marginTop: 4, paddingHorizontal: 20 }}>
+      {list.map((d) => (
+        <EventRow key={d.key} event={d.event} highlight={!d.occ && d.event.id === highlightId} onPress={() => open(d)} />
+      ))}
+    </View>
+  );
 }
 
-/* C-07 과거 기록 — 헤더 + 카드(#f8ede3): 연도 15/800 러스트 + 행 */
-export function HistorySection({
-  entries,
-  date,
-  onViewAll,
-}: {
-  entries: HistoryEntry[];
-  date: string;
-  onViewAll: () => void;
-}) {
+export function useOpenEvent() {
+  const router = useRouter();
+  return (d: DayEvent) =>
+    router.push({ pathname: '/detail/[id]', params: { id: d.event.id, ...(d.occ ? { occ: d.occ } : {}) } });
+}
+
+/* C-07 지난 10년의 이 날짜 — 실제로 저장된 일정에서 해마다 같은 날짜를 모아 보여줌 */
+export function HistorySection({ events, date, onViewAll }: { events: Event[]; date: string; onViewAll: () => void }) {
+  const cals = useStore().sharedCalendars;
+  const open = useOpenEvent();
   const d = new Date(`${date}T00:00:00`);
-  const caption = `같은 ${d.getMonth() + 1}월 ${d.getDate()}일 · 개인 일정`;
-  const byYear = groupByYear(entries);
+  const years = React.useMemo(() => sameDayAcrossYears(events, date, -1).filter((y) => y.events.length > 0), [events, date]);
   return (
     <View style={st.histWrap}>
       <View style={st.histHead}>
         <Text style={st.histTitle}>지난 10년의 이 날짜</Text>
-        <Pressable onPress={onViewAll} hitSlop={8}>
+        <Pressable onPress={onViewAll} hitSlop={12}>
           <Text style={st.histViewAll}>전체 보기 ›</Text>
         </Pressable>
       </View>
-      <Text style={st.histCaption}>{caption}</Text>
-      {byYear.length === 0 ? (
+      <Text style={st.histCaption}>{`같은 ${d.getMonth() + 1}월 ${d.getDate()}일의 일정`}</Text>
+      {years.length === 0 ? (
         <Text style={st.histEmpty}>이 날짜의 과거 일정이 없어요</Text>
       ) : (
-        byYear.map(([year, list]) => (
-          <View key={year} style={st.histCard}>
+        years.map((y) => (
+          <View key={y.year} style={st.histCard}>
             <Text style={st.histYear}>
-              {year}년 · {list[0].label}
+              {y.year}년 · {y.label}
             </Text>
-            {list.map((h, i) => (
-              <View key={i} style={st.histRow}>
-                <Text style={st.histTime}>{h.time}</Text>
+            {y.events.map((e) => (
+              <Pressable key={e.key} style={st.histRow} onPress={() => open(e)}>
+                <Text style={st.histTime}>{e.event.allDay ? '종일' : e.event.start}</Text>
                 <View style={{ flex: 1 }}>
                   <Text style={st.histEventTitle} numberOfLines={1}>
-                    {h.title}
+                    {e.event.title}
                   </Text>
                   <Text style={st.histSub} numberOfLines={1}>
-                    {h.calendar}
+                    {calendarLabel(e.event.calendarId, cals)}
                   </Text>
                 </View>
-              </View>
+              </Pressable>
             ))}
           </View>
         ))
@@ -155,53 +171,61 @@ export function HistorySection({
   );
 }
 
-function groupByYear(entries: HistoryEntry[]): [number, HistoryEntry[]][] {
-  const map = new Map<number, HistoryEntry[]>();
-  for (const e of entries) {
-    const arr = map.get(e.year) ?? [];
-    arr.push(e);
-    map.set(e.year, arr);
-  }
-  return [...map.entries()].sort((a, b) => b[0] - a[0]); // 최신 연도부터
-}
-
-/* C-08 탭바 — ◉ 오늘 · ▦ 캘린더 · ◎ 공유 · ⊕ 설정 (공유 탭은 SCR-23에서 활성) */
-export function TabBar({ active = 'today' }: { active?: 'today' | 'shared' | 'settings' }) {
+/* C-08 탭바 — 오늘 · 캘린더 · 10년 · 설정 */
+export type TabKey = 'today' | 'calendar' | 'decade' | 'settings';
+export function TabBar({ active = 'today' }: { active?: TabKey }) {
   const router = useRouter();
-  const tabs: { icon: string; label: string; key: string; route?: string }[] = [
+  const tabs = [
     { icon: '◉', label: '오늘', key: 'today', route: '/' },
-    { icon: '▦', label: '캘린더', key: 'calendar' },
-    { icon: '◎', label: '공유', key: 'shared', route: '/shared' },
+    { icon: '▦', label: '캘린더', key: 'calendar', route: '/calendar' },
+    { icon: '≡', label: '10년', key: 'decade', route: '/decade' },
     { icon: '⊕', label: '설정', key: 'settings', route: '/settings' },
-  ];
+  ] as const;
+  // 오늘 화면 위에 탭 하나만 쌓아, 뒤로 가기가 항상 오늘 화면으로 돌아오게 한다
+  const go = (route: (typeof tabs)[number]['route'], key: TabKey) => {
+    if (key === active) return;
+    if (route === '/') router.dismissTo('/');
+    else if (active === 'today') router.push(route);
+    else router.replace(route);
+  };
   return (
     <View style={st.tabbar}>
       {tabs.map((t) => {
         const on = t.key === active;
-        const inner = (
-          <>
+        return (
+          <Pressable key={t.key} style={st.tab} onPress={() => go(t.route, t.key)} accessibilityRole="tab" accessibilityState={{ selected: on }}>
             <Text style={[st.tabIcon, on && { color: C.navy }]}>{t.icon}</Text>
             <Text style={[st.tabLabel, on && { color: C.navy, fontWeight: '700' }]}>{t.label}</Text>
-          </>
-        );
-        return t.route ? (
-          <Pressable key={t.key} style={st.tab} onPress={() => router.navigate(t.route!)}>
-            {inner}
           </Pressable>
-        ) : (
-          <View key={t.key} style={st.tab}>{inner}</View>
         );
       })}
     </View>
   );
 }
 
-/* C-09 홈바 — 134×5 r3 잉크색 */
+/* C-09 하단 여백 — 시스템 내비게이션 바 높이만큼 비움 */
 export function HomeBar() {
+  return <View style={{ height: useSafeAreaInsets().bottom, backgroundColor: C.bg }} />;
+}
+
+/* 선택된 항목이 보이는 위치에서 시작하는 가로 스크롤 */
+export function StripScroll({ startX, children, ...rest }: { startX: number } & React.ComponentProps<typeof ScrollView>) {
+  const ref = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const placed = React.useRef(false);
   return (
-    <View style={st.homebarWrap}>
-      <View style={st.homebar} />
-    </View>
+    <ScrollView
+      ref={ref}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      onContentSizeChange={() => {
+        if (placed.current) return;
+        placed.current = true;
+        ref.current?.scrollTo({ x: Math.max(0, startX), animated: false });
+      }}
+      {...rest}
+    >
+      {children}
+    </ScrollView>
   );
 }
 
@@ -298,7 +322,7 @@ export function TitleField({
   autoFocus?: boolean;
 }) {
   return (
-    <View style={{ marginTop: 16 }}>
+    <View style={{ marginTop: 16, paddingHorizontal: 20 }}>
       <Text style={st.tfLabel}>제목 · 필수</Text>
       <View style={st.tfWrap}>
         <TextInput
@@ -333,7 +357,7 @@ export function PropRow({ label, value, onPress }: { label: string; value: strin
   return (
     <View>
       {onPress ? (
-        <Pressable style={st.pr}>{body}</Pressable>
+        <Pressable style={st.pr} onPress={onPress}>{body}</Pressable>
       ) : (
         <View style={st.pr}>{body}</View>
       )}
@@ -385,23 +409,40 @@ export function DeleteButton({ label, onPress }: { label?: string; onPress: () =
   );
 }
 
-/* C-15 바텀 시트 — 상단 r22 + 손잡이 40×5 + 제목 20/800 */
-export function BottomSheet({ children }: { children: React.ReactNode }) {
+/* C-15 바텀 시트 — 내용이 길면 시트 안에서 스크롤, 버튼(footer)은 항상 보임. 어두운 배경을 누르면 닫힘 */
+export function BottomSheet({ children, footer, onClose }: { children: React.ReactNode; footer?: React.ReactNode; onClose?: () => void }) {
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   return (
-    <View style={st.scrim}>
-      <View style={st.sheet}>
+    <KeyboardAvoidingView style={st.scrim} behavior="padding">
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="닫기" />
+      <View style={[st.sheet, { maxHeight: height - insets.top - 24, paddingBottom: insets.bottom + 18 }]}>
         <View style={st.sheetHandle} />
-        {children}
+        <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+          {children}
+        </ScrollView>
+        {footer}
       </View>
-    </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+/* 화면 위에 띄우는 바텀 시트 — 뒤로 가기 버튼으로 닫힘 */
+export function SheetModal({ children, footer, onClose }: { children: React.ReactNode; footer?: React.ReactNode; onClose: () => void }) {
+  return (
+    <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+      <BottomSheet onClose={onClose} footer={footer}>
+        {children}
+      </BottomSheet>
+    </Modal>
   );
 }
 
 /* 상세 카드 — 날짜/시간/시간대 정보 박스 */
-export function DetailCard({ event }: { event: Event }) {
-  const dateText = event.endDate && event.endDate !== event.date
-    ? `${fullDateOf(event.date)} – ${shortDateOf(event.endDate)}`
-    : fullDateOf(event.date);
+export function DetailCard({ event, occ }: { event: Event; occ?: string }) {
+  const start = occ ?? event.date; // 반복 일정은 시리즈 시작일이 아닌 해당 회차 날짜
+  const span = spanDays(event);
+  const dateText = span > 0 ? `${fullDateOf(start)} – ${shortDateOf(shiftISO(start, span))}` : fullDateOf(start);
   return (
     <View style={st.detailCard}>
       <Text style={st.dcTitle} numberOfLines={2}>
@@ -462,29 +503,7 @@ export function RestoredBadge({ visible }: { visible: boolean }) {
   );
 }
 
-/* C-20 권한 배지 — 소유자 #eaf0f5/남색 · 편집자 #f2f6ee/초록 · 보기 전용 #f8ede3/러스트 */
-export function PermissionBadge({ role }: { role: '소유자' | '편집자' | '보기 전용' }) {
-  const map = {
-    소유자: { bg: C.card, fg: C.navy },
-    편집자: { bg: C.restoredRow, fg: C.green },
-    '보기 전용': { bg: C.pastCard, fg: C.rust },
-  } as const;
-  const c = map[role];
-  return (
-    <View style={[st.badgeBase, { backgroundColor: c.bg }]}>
-      <Text style={[st.badgeBaseTxt, { color: c.fg }]}>{role}</Text>
-    </View>
-  );
-}
-
 const st = StyleSheet.create({
-  status: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 10,
-  },
-  statusTxt: { fontSize: F.status, color: C.ink },
   dateHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -504,12 +523,12 @@ const st = StyleSheet.create({
   addBtnTxt: { color: C.white, fontSize: 24, fontWeight: '600' },
   week: {
     flexDirection: 'row',
-    gap: S.dayGap,
+    gap: 6,
     paddingHorizontal: 20,
     marginTop: 14,
   },
   day: {
-    width: S.dayW,
+    flex: 1,
     height: S.dayH,
     borderRadius: R.dayField,
     backgroundColor: C.fieldBg,
@@ -535,10 +554,11 @@ const st = StyleSheet.create({
     paddingVertical: 10,
     backgroundColor: 'transparent',
   },
-  evTime: { width: S.timeCol, fontSize: F.rowTime, fontWeight: '700', color: C.ink },
+  evDot: { width: 4, alignSelf: 'stretch', borderRadius: 2, marginRight: 10 },
+  evTime: { width: 60, fontSize: F.rowTime, fontWeight: '700', color: C.ink },
   evTitle: { fontSize: F.rowTitle, fontWeight: '800', color: C.ink },
   evSub: { fontSize: F.rowSub, color: C.sub, marginTop: 2 },
-  evDivider: { height: 1, backgroundColor: C.divider, marginLeft: S.timeCol },
+  evDivider: { height: 1, backgroundColor: C.divider, marginLeft: S.timeCol + 14 },
   histWrap: { paddingHorizontal: 20, marginTop: 24, marginBottom: 20 },
   histHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   histTitle: { fontSize: F.section, fontWeight: '800', color: C.ink },
@@ -563,7 +583,7 @@ const st = StyleSheet.create({
   tabbar: {
     flexDirection: 'row',
     paddingTop: S.tabPadT,
-    paddingBottom: S.tabPadB,
+    paddingBottom: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: C.divider,
     backgroundColor: C.bg,
@@ -571,8 +591,6 @@ const st = StyleSheet.create({
   tab: { flex: 1, alignItems: 'center' },
   tabIcon: { fontSize: 16, color: C.sub },
   tabLabel: { fontSize: F.small, color: C.sub, marginTop: 2 },
-  homebarWrap: { alignItems: 'center', paddingBottom: 6, backgroundColor: C.bg },
-  homebar: { width: S.homebarW, height: S.homebarH, borderRadius: 3, backgroundColor: C.ink },
   toastWrap: {
     position: 'absolute',
     left: 0,
@@ -594,6 +612,7 @@ const st = StyleSheet.create({
   emptyCard: {
     backgroundColor: C.fieldBg,
     borderRadius: R.emptyCard,
+    marginHorizontal: 20,
     padding: 20,
     marginTop: 12,
     alignItems: 'center',
@@ -679,7 +698,6 @@ const st = StyleSheet.create({
     borderTopRightRadius: R.sheet,
     paddingHorizontal: S.sheetPadX,
     paddingTop: S.sheetPad,
-    paddingBottom: S.sheetPadB,
   },
   sheetHandle: {
     width: 40,
@@ -723,6 +741,4 @@ const st = StyleSheet.create({
   radioInner: { width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: C.white },
   radioLabel: { fontSize: 15, fontWeight: '800', color: C.ink },
   radioDesc: { fontSize: 12, color: C.sub, marginTop: 2 },
-  badgeBase: { borderRadius: R.badge, paddingHorizontal: 10, paddingVertical: 5, alignSelf: 'flex-start' },
-  badgeBaseTxt: { fontSize: 12, fontWeight: '700' },
 });

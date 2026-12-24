@@ -97,6 +97,7 @@ async function enterDetail(page, title) {
 async function runScenario(browser, sc) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: BROWSER_TZ });
   const page = await context.newPage();
+  await page.clock.setFixedTime(new Date('2026-12-14T13:00:00Z')); // 앱은 오늘 날짜로 열리므로 시드 날짜에 고정 (서울·뉴욕 모두 14일)
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const out = { key: sc.key, pageErrors: errors };
@@ -143,7 +144,7 @@ const firstPass = (r, sc) =>
 const secondPass = (r) => r.detailText2 !== undefined ? r.entered2 && (r.checks2 ?? []).every((c) => c.ok) : null;
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const results = [];
   for (const sc of SCENARIOS) {
     const r = await runScenario(browser, sc);

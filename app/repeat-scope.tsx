@@ -4,7 +4,7 @@
 // 데이터: event{repeat=매주 월요일} · scope∈{THIS_ONLY, THIS_AND_AFTER, ALL}
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { BottomSheet, RadioOption, StatusBar } from '@/components/components';
+import { BottomSheet, RadioOption } from '@/components/components';
 import { useStore } from '@/lib/store';
 import { C } from '@/lib/tokens';
 import { RepeatRule, RepeatScope } from '@/lib/types';
@@ -45,9 +45,9 @@ export default function RepeatScopeScreen() {
   const [scope, setScope] = useState<RepeatScope>('THIS_ONLY');
 
   const apply = () => {
-    store.setScope(scope); // 범위 기록 → 삭제 확인 시점에 표시
     if (intent === 'save' && event) {
       // 편집 폼의 전체 변경값 + 선택한 범위를 함께 적용
+      store.setDate(date ?? event.date);
       store.updateEvent(
         event.id,
         {
@@ -74,7 +74,7 @@ export default function RepeatScopeScreen() {
     }
     // intent === 'confirm-delete' → 범위 적용 후 삭제 확인 시트로 진행 (해당 회차 전달)
     if (event) {
-      router.replace({ pathname: '/delete-confirm', params: { id: event.id, ...(occ ? { occ } : {}) } });
+      router.replace({ pathname: '/delete-confirm', params: { id: event.id, scope, ...(occ ? { occ } : {}) } });
     } else {
       router.dismissTo('/');
     }
@@ -83,8 +83,7 @@ export default function RepeatScopeScreen() {
   if (!event) {
     return (
       <View style={s.fill}>
-        <StatusBar />
-        <BottomSheet>
+          <BottomSheet onClose={() => router.back()}>
           <Text style={s.sheetTitle}>반복 일정을 찾을 수 없어요</Text>
           <View style={s.btnRow}>
             <Pressable style={s.btnCancel} onPress={() => router.dismissTo('/')}>
@@ -96,7 +95,7 @@ export default function RepeatScopeScreen() {
     );
   }
 
-  const d = toDate(event.date);
+  const d = toDate(occ ?? event.date);
   const thisDay = `${d.getMonth() + 1}월 ${d.getDate()}일`;
   const desc: Record<RepeatScope, string> = {
     THIS_ONLY: `이번 회차(${thisDay})에만 적용`,
@@ -106,14 +105,13 @@ export default function RepeatScopeScreen() {
 
   return (
     <View style={s.fill}>
-      <StatusBar />
-      <BottomSheet>
+      <BottomSheet onClose={() => router.back()}>
         <Text style={s.sheetTitle}>적용 범위를 선택해 주세요</Text>
-        <Text style={s.sheetBody}>매주 반복되는 일정입니다. 이번에 저장·삭제할 회차를 선택해 주세요.</Text>
+        <Text style={s.sheetBody}>반복되는 일정이에요. 어디까지 {intent === 'save' ? '바꿀지' : '삭제할지'} 선택해 주세요.</Text>
         <View style={s.eventBox}>
           <Text style={s.eventTitle}>{event.title}</Text>
           <Text style={s.eventMeta}>
-            {fieldDate(event.date)} {event.allDay ? '종일' : `${event.start}–${event.end}`} · {event.repeat} 반복
+            {fieldDate(occ ?? event.date)} {event.allDay ? '종일' : `${event.start}–${event.end}`} · {event.repeat} 반복
           </Text>
         </View>
         <View style={s.radios}>
@@ -128,7 +126,7 @@ export default function RepeatScopeScreen() {
           ))}
         </View>
         <View style={s.btnRow}>
-          <Pressable style={s.btnCancel} onPress={() => router.dismissTo('/')}>
+          <Pressable style={s.btnCancel} onPress={() => router.back()}>
             <Text style={s.btnCancelTxt}>취소</Text>
           </Pressable>
           <Pressable style={s.btnApply} onPress={apply}>

@@ -1,7 +1,7 @@
 // 과거 기록(히스토리) 저장 모듈 — AsyncStorage 영구 저장 (앱 재시작 후에도 유지)
 // 키: v1 접두 버전 관리. 읽기는 try/catch로 JSON 파싱 실패·구조 오류 시 빈 객체 폴백.
 // 웹에서는 AsyncStorage가 localStorage로 매핑됨.
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { kv as AsyncStorage } from './kv';
 import { HistoryEntry } from './types';
 
 const KEY = 'tintol:histories:v1';

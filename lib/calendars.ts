@@ -13,12 +13,13 @@ export function calendarLabel(id: string, cals: SharedCalendar[]): string {
   return c ? c.name : '개인';
 }
 
-// id → 색 점 색상 (개인=남색, 공유=권한별 색, 사라진 id=회색)
+const PALETTE = [C.rust, C.green, '#6b4f8a', '#b07a1e', '#2f7a86', '#a3405f'];
+
+// id → 색 점 색상 (개인=남색, 그 외는 만든 순서대로 팔레트, 사라진 id=회색)
 export function calendarColor(id: string, cals: SharedCalendar[]): string {
   if (id === PERSONAL_CAL_ID) return C.navy;
-  const c = cals.find((x) => x.id === id);
-  if (!c) return C.sub;
-  return c.role === '소유자' ? C.rust : c.role === '편집자' ? C.green : C.sub;
+  const i = cals.findIndex((x) => x.id === id);
+  return i < 0 ? C.sub : PALETTE[i % PALETTE.length];
 }
 
 // 구형 저장 데이터 마이그레이션: 이벤트에 calendarId가 없고 이름만 있던 시절 값 매핑

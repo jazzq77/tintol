@@ -1,7 +1,7 @@
 // SCR-02/03 새 일정 편집 — 시작/종료·반복·알림·시간대 선택기 동작 연결 버전
 // 데이터: event{title=∅, date=파라미터, startTime=09:00, endTime=10:00, timezone=서울, repeat/알림=없음, calendar=개인}
 // 전이: 저장(제목 있을 때만) → 저장 후 목록(토스트) · 취소(변경 없음) → 목록 / (변경 있음) → /cancel-confirm
-import React from 'react';
+import React, { useRef } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { EditHeader, HomeBar, StatusBar } from '@/components/components';
 import { EventFormFields, defaultFormValues, useEventFormValues } from '@/components/event-form';
@@ -17,6 +17,9 @@ export default function NewEventScreen() {
 
   const [values, patch] = useEventFormValues(defaultFormValues(date));
   const touched = // 변경 여부 → 취소 시 시트 분기
+    values.date !== date ||
+    !!values.location ||
+    !!values.memo ||
     values.title.length > 0 ||
     values.allDay ||
     values.start !== '09:00' ||
@@ -25,10 +28,13 @@ export default function NewEventScreen() {
     values.repeat !== '없음' ||
     values.reminders.length > 0;
 
+  const savedRef = useRef(false);
   const canSave = values.title.trim().length > 0;
 
   const save = () => {
-    if (!canSave) return;
+    if (!canSave || savedRef.current) return;
+    savedRef.current = true; // 저장을 빠르게 두 번 눌러도 한 건만 저장
+    store.setDate(values.date); // 저장한 날짜로 이동해 바로 확인
     store.addEvent({
       title: values.title.trim(),
       date: values.date,
@@ -54,7 +60,7 @@ export default function NewEventScreen() {
       return;
     }
     const field = values.title ? '제목' : values.allDay ? '종일' : '시작';
-    const from2 = values.title ? '∅' : values.allDay ? '꺼짐' : '09:00';
+    const from2 = values.title ? '(없음)' : values.allDay ? '꺼짐' : '09:00';
     const to = values.title || (values.allDay ? '켜짐' : values.start);
     router.push({ pathname: '/cancel-confirm', params: { from: 'new', field, from2, to } });
   };

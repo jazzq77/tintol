@@ -1,7 +1,6 @@
 // 틴톨 날짜 유틸 — 스펙 문자열 규칙 (예: 2026년 12월 / 14일 월요일 / 2026.12.14 (월))
 export const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
 
-export const DEMO_DATE = '2026-12-14'; // 시나리오 기준 날짜 (SCR-01~19)
 
 export function toDate(iso: string): Date {
   return new Date(`${iso}T00:00:00`);
@@ -10,6 +9,15 @@ export function toDate(iso: string): Date {
 export function toISO(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+// 오늘 날짜 (기기 시간대 기준)
+export function todayISO(): string {
+  return toISO(new Date());
+}
+
+export function pad2(n: number): string {
+  return String(n).padStart(2, '0');
 }
 
 export function monthLabel(iso: string): string {

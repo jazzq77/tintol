@@ -3,12 +3,13 @@
 // 검증: 종료 ≥ 시작 (같은 날짜면 종료 시간 > 시작 시간), 위반 시 자동 보정(+30분)
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { BottomSheet, PropRow, RadioOption, TitleField, Toggle } from './components';
+import { PropRow, RadioOption, SheetModal, StripScroll, TitleField, Toggle } from './components';
 import { useStore } from '@/lib/store';
 import { C } from '@/lib/tokens';
 import { Event, RepeatRule, SharedCalendar } from '@/lib/types';
-import { PERSONAL_CAL_ID, calendarLabel } from '@/lib/calendars';
+import { PERSONAL_CAL_ID, calendarColor, calendarLabel } from '@/lib/calendars';
 import { TZ_OPTIONS, tzLabel, tzPreview } from '@/lib/timezones';
+import { daysBetween, shiftISO, spanDays } from '@/lib/repeat-ops';
 import { repeatSummary } from '@/lib/repeat';
 import { fieldDate, WEEKDAYS } from '@/lib/date';
 
@@ -45,12 +46,14 @@ export const defaultFormValues = (date: string): EventFormValues => ({
   calendarId: PERSONAL_CAL_ID,
 });
 
-export function eventToFormValues(ev: Event): EventFormValues {
+// occ: 반복 일정의 특정 회차를 열었을 때 그 회차 날짜로 채운다
+export function eventToFormValues(ev: Event, occ?: string): EventFormValues {
+  const date = occ ?? ev.date;
   return {
     title: ev.title,
     allDay: ev.allDay,
-    date: ev.date,
-    endDate: ev.endDate ?? ev.date,
+    date,
+    endDate: shiftISO(date, spanDays(ev)),
     start: ev.start,
     end: ev.end,
     timezone: ev.timezone,
@@ -96,22 +99,37 @@ export function isRangeValid(v: EventFormValues): boolean {
   return true;
 }
 
-function plus30(time: string): string {
-  const [h, m] = time.split(':').map(Number);
-  const total = h * 60 + m + 30;
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(Math.floor(total / 60) % 24)}:${p(total % 60)}`;
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+function addMinutes(date: string, time: string, minutes: number): { date: string; time: string } {
+  const total = toMin(time) + minutes;
+  const rest = ((total % 1440) + 1440) % 1440;
+  return { date: shiftISO(date, Math.floor(total / 1440)), time: `${pad(Math.floor(rest / 60))}:${pad(rest % 60)}` };
 }
 
-// 변경 시 종료 ≥ 시작 유지 (위반 시 자동 보정: 종료 = 시작+30분 / 종료 날짜 = 시작 날짜)
-function autofix(v: EventFormValues): EventFormValues {
-  let out = { ...v };
-  if (out.endDate < out.date) out.endDate = out.date;
-  if (!out.allDay && cmpDT({ date: out.endDate, time: out.end }, { date: out.date, time: out.start }) <= 0) {
-    if (out.endDate === out.date) out.end = plus30(out.start);
+// 시작을 옮기면 일정 길이를 유지한 채 종료도 함께 옮긴다. 종료가 시작보다 빠르면 시작+30분으로 보정.
+export function applyPatch(prev: EventFormValues, p: Partial<EventFormValues>): EventFormValues {
+  const out = { ...prev, ...p };
+  // 매주 반복: 시작 날짜와 요일을 항상 맞춘다
+  if (out.repeat === '매주') {
+    if (p.date !== undefined || out.weekday === undefined) out.weekday = new Date(`${out.date}T00:00:00`).getDay();
+    else out.date = shiftISO(out.date, (out.weekday - new Date(`${out.date}T00:00:00`).getDay() + 7) % 7);
+  }
+  if ((out.date !== prev.date || out.start !== prev.start) && p.endDate === undefined && p.end === undefined) {
+    if (out.allDay) out.endDate = shiftISO(out.date, daysBetween(prev.date, prev.endDate));
     else {
-      out.endDate = out.date;
-      out.end = plus30(out.start);
+      const length = daysBetween(prev.date, prev.endDate) * 1440 + toMin(prev.end) - toMin(prev.start);
+      const end = addMinutes(out.date, out.start, Math.max(length, 5));
+      out.endDate = end.date;
+      out.end = end.time;
+    }
+  }
+  if (!isRangeValid(out)) {
+    if (out.allDay) out.endDate = out.date;
+    else {
+      const end = addMinutes(out.date, out.start, 30);
+      out.endDate = end.date;
+      out.end = end.time;
     }
   }
   return out;
@@ -119,15 +137,15 @@ function autofix(v: EventFormValues): EventFormValues {
 
 export function useEventFormValues(init: EventFormValues): [EventFormValues, (p: Partial<EventFormValues>) => void] {
   const [v, setV] = useState<EventFormValues>(init);
-  const patch = (p: Partial<EventFormValues>) => setV((prev) => autofix({ ...prev, ...p }));
+  const patch = (p: Partial<EventFormValues>) => setV((prev) => applyPatch(prev, p));
   return [v, patch];
 }
 
 /* ---------- 반복 변경 감지 (SCR-20 pendingChanges · SCR-22 범위 선행 판정) ---------- */
-export function formDiffs(v: EventFormValues, orig: Event, cals: SharedCalendar[]): { field: string; from: string; to: string }[] {
-  const o = eventToFormValues(orig);
+export function formDiffs(v: EventFormValues, orig: Event, cals: SharedCalendar[], occ?: string): { field: string; from: string; to: string }[] {
+  const o = eventToFormValues(orig, occ);
   const pairs: [string, string, string, boolean][] = [
-    ['제목', o.title || '∅', v.title.trim() || '∅', o.title !== v.title.trim()],
+    ['제목', o.title || '(없음)', v.title.trim() || '(없음)', o.title !== v.title.trim()],
     ['종일', o.allDay ? '켜짐' : '꺼짐', v.allDay ? '켜짐' : '꺼짐', o.allDay !== v.allDay],
     ['시작 날짜', fieldDate(o.date), fieldDate(v.date), o.date !== v.date],
     ['종료 날짜', fieldDate(o.endDate), fieldDate(v.endDate), o.endDate !== v.endDate],
@@ -142,8 +160,8 @@ export function formDiffs(v: EventFormValues, orig: Event, cals: SharedCalendar[
     ],
     ['알림', o.reminders.join(', ') || '없음', v.reminders.join(', ') || '없음', o.reminders.join(', ') !== v.reminders.join(', ')],
     ['캘린더', calendarLabel(o.calendarId, cals), calendarLabel(v.calendarId, cals), o.calendarId !== v.calendarId],
-    ['장소', o.location || '∅', v.location || '∅', (o.location || '') !== (v.location || '')],
-    ['메모', o.memo || '∅', v.memo || '∅', (o.memo || '') !== (v.memo || '')],
+    ['장소', o.location || '(없음)', v.location || '(없음)', (o.location || '') !== (v.location || '')],
+    ['메모', o.memo || '(없음)', v.memo || '(없음)', (o.memo || '') !== (v.memo || '')],
   ];
   return pairs.filter(([, , , diff]) => diff).map(([field, from, to]) => ({ field, from, to }));
 }
@@ -156,7 +174,7 @@ function pad(n: number) {
   return String(n).padStart(2, '0');
 }
 
-function MonthCalendar({ selected, onPick }: { selected: string; onPick: (iso: string) => void }) {
+export function MonthCalendar({ selected, onPick }: { selected: string; onPick: (iso: string) => void }) {
   const init = selected ? new Date(`${selected}T00:00:00`) : new Date();
   const [ym, setYm] = useState({
     y: Number.isNaN(init.getTime()) ? new Date().getFullYear() : init.getFullYear(),
@@ -171,6 +189,9 @@ function MonthCalendar({ selected, onPick }: { selected: string; onPick: (iso: s
   return (
     <View>
       <View style={sh.calHead}>
+        <Pressable onPress={() => setYm((p) => ({ ...p, y: p.y - 1 }))} hitSlop={8} accessibilityLabel="이전 해">
+          <Text style={sh.calNav}>«</Text>
+        </Pressable>
         <Pressable onPress={() => setYm((p) => ({ y: p.m === 0 ? p.y - 1 : p.y, m: p.m === 0 ? 11 : p.m - 1 }))} hitSlop={8}>
           <Text style={sh.calNav}>‹</Text>
         </Pressable>
@@ -179,6 +200,9 @@ function MonthCalendar({ selected, onPick }: { selected: string; onPick: (iso: s
         </Text>
         <Pressable onPress={() => setYm((p) => ({ y: p.m === 11 ? p.y + 1 : p.y, m: p.m === 11 ? 0 : p.m + 1 }))} hitSlop={8}>
           <Text style={sh.calNav}>›</Text>
+        </Pressable>
+        <Pressable onPress={() => setYm((p) => ({ ...p, y: p.y + 1 }))} hitSlop={8} accessibilityLabel="다음 해">
+          <Text style={sh.calNav}>»</Text>
         </Pressable>
       </View>
       <View style={sh.calWeek}>
@@ -203,18 +227,33 @@ function MonthCalendar({ selected, onPick }: { selected: string; onPick: (iso: s
   );
 }
 
-/* ---------- 시간 칩 (30분 간격) ---------- */
-const TIME_OPTIONS: string[] = Array.from({ length: 48 }, (_, i) => `${pad(Math.floor(i / 2))}:${i % 2 ? '30' : '00'}`);
+/* ---------- 시간 선택 (시 + 5분 단위) ---------- */
+const HOURS = Array.from({ length: 24 }, (_, i) => pad(i));
+const MINUTES = Array.from({ length: 12 }, (_, i) => pad(i * 5));
+const CHIP_STEP = 56; // 칩 너비 48 + 간격 8
 
-function TimeChips({ value, onPick }: { value: string; onPick: (t: string) => void }) {
+function ChipStrip({ options, value, suffix, onPick }: { options: string[]; value: string; suffix: string; onPick: (v: string) => void }) {
+  const index = Math.max(0, options.indexOf(value));
   return (
-    <View style={sh.chipWrap}>
-      {TIME_OPTIONS.map((t) => (
-        <Pressable key={t} style={[sh.chip, t === value && sh.chipSel]} onPress={() => onPick(t)}>
-          <Text style={[sh.chipTxt, t === value && { color: C.white }]}>{t}</Text>
+    <StripScroll startX={(index - 2) * CHIP_STEP} contentContainerStyle={{ gap: 8 }} style={{ marginTop: 8 }}>
+      {options.map((o) => (
+        <Pressable key={o} style={[sh.chip, sh.timeChip, o === value && sh.chipSel]} onPress={() => onPick(o)} accessibilityLabel={`${o}${suffix}`}>
+          <Text style={[sh.chipTxt, o === value && { color: C.white }]}>{o}</Text>
         </Pressable>
       ))}
-    </View>
+    </StripScroll>
+  );
+}
+
+function TimePicker({ value, onPick }: { value: string; onPick: (t: string) => void }) {
+  const [h, m] = value.split(':');
+  const minutes = MINUTES.includes(m) ? MINUTES : [...MINUTES, m].sort();
+  return (
+    <>
+      <Text style={sh.sectionLabel}>시간 {value}</Text>
+      <ChipStrip options={HOURS} value={h} suffix="시" onPick={(x) => onPick(`${x}:${m}`)} />
+      <ChipStrip options={minutes} value={m} suffix="분" onPick={(x) => onPick(`${h}:${x}`)} />
+    </>
   );
 }
 
@@ -237,30 +276,27 @@ function DateTimeSheet({
   const [d, setD] = useState(date);
   const [t, setT] = useState(time);
   return (
-    <BottomSheet>
+    <SheetModal
+      onClose={onClose}
+      footer={
+        <View style={sh.btnRow}>
+          <Pressable style={sh.btnGhost} onPress={onClose}>
+            <Text style={sh.btnGhostTxt}>취소</Text>
+          </Pressable>
+          <Pressable
+            style={sh.btnPrimary}
+            onPress={() => onApply(d, t)}
+          >
+            <Text style={sh.btnPrimaryTxt}>적용</Text>
+          </Pressable>
+        </View>
+      }
+    >
       <Text style={sh.sheetTitle}>{title}</Text>
-      <Text style={sh.sheetBody}>날짜{allDay ? '를' : '와 시간'} 선택해 주세요.</Text>
+      <Text style={sh.sheetBody}>{allDay ? '날짜를' : '날짜와 시간을'} 선택해 주세요.</Text>
       <MonthCalendar selected={d} onPick={setD} />
-      {!allDay && (
-        <>
-          <Text style={sh.sectionLabel}>시간</Text>
-          <ScrollView style={sh.chipScroll} keyboardShouldPersistTaps="handled">
-            <TimeChips value={t} onPick={setT} />
-          </ScrollView>
-        </>
-      )}
-      <View style={sh.btnRow}>
-        <Pressable style={sh.btnGhost} onPress={onClose}>
-          <Text style={sh.btnGhostTxt}>취소</Text>
-        </Pressable>
-        <Pressable
-          style={sh.btnPrimary}
-          onPress={() => onApply(d, allDay ? '09:00' : t)}
-        >
-          <Text style={sh.btnPrimaryTxt}>적용</Text>
-        </Pressable>
-      </View>
-    </BottomSheet>
+      {!allDay && <TimePicker value={t} onPick={setT} />}
+    </SheetModal>
   );
 }
 
@@ -270,27 +306,41 @@ const REPEAT_OPTIONS: RepeatRule[] = ['없음', '매일', '매주', '매월', '�
 function RepeatSheet({
   value,
   weekday,
+  startWeekday,
   until,
   onApply,
   onClose,
 }: {
   value: RepeatRule;
   weekday?: number;
+  startWeekday: number;
   until?: string;
   onApply: (repeat: RepeatRule, weekday?: number, repeatUntil?: string) => void;
   onClose: () => void;
 }) {
   const [repeat, setRepeat] = useState<RepeatRule>(value);
-  const [wd, setWd] = useState<number | undefined>(weekday ?? 1);
+  const [wd, setWd] = useState<number>(weekday ?? startWeekday);
   const [untilMode, setUntilMode] = useState<'none' | 'date'>(until ? 'date' : 'none');
   const [untilDate, setUntilDate] = useState<string>(until ?? '');
 
   const apply = () => {
-    onApply(repeat, repeat === '매주' ? wd : undefined, untilMode === 'date' && untilDate ? untilDate : undefined);
+    onApply(repeat, repeat === '매주' ? wd : undefined, repeat !== '없음' && untilMode === 'date' && untilDate ? untilDate : undefined);
   };
 
   return (
-    <BottomSheet>
+    <SheetModal
+      onClose={onClose}
+      footer={
+        <View style={sh.btnRow}>
+          <Pressable style={sh.btnGhost} onPress={onClose}>
+            <Text style={sh.btnGhostTxt}>취소</Text>
+          </Pressable>
+          <Pressable style={sh.btnPrimary} onPress={apply}>
+            <Text style={sh.btnPrimaryTxt}>적용</Text>
+          </Pressable>
+        </View>
+      }
+    >
       <Text style={sh.sheetTitle}>반복</Text>
       <Text style={sh.sheetBody}>반복 주기를 선택해 주세요.</Text>
       <View style={{ marginTop: 6 }}>
@@ -334,15 +384,7 @@ function RepeatSheet({
           )}
         </>
       )}
-      <View style={sh.btnRow}>
-        <Pressable style={sh.btnGhost} onPress={onClose}>
-          <Text style={sh.btnGhostTxt}>취소</Text>
-        </Pressable>
-        <Pressable style={sh.btnPrimary} onPress={apply}>
-          <Text style={sh.btnPrimaryTxt}>적용</Text>
-        </Pressable>
-      </View>
-    </BottomSheet>
+    </SheetModal>
   );
 }
 
@@ -359,7 +401,19 @@ function ReminderSheet({
   const [draft, setDraft] = useState<string[]>(selected);
   const toggle = (r: string) => setDraft((prev) => (prev.includes(r) ? prev.filter((x) => x !== r) : [...prev, r]));
   return (
-    <BottomSheet>
+    <SheetModal
+      onClose={onClose}
+      footer={
+        <View style={sh.btnRow}>
+          <Pressable style={sh.btnGhost} onPress={onClose}>
+            <Text style={sh.btnGhostTxt}>취소</Text>
+          </Pressable>
+          <Pressable style={sh.btnPrimary} onPress={() => onApply(draft)}>
+            <Text style={sh.btnPrimaryTxt}>적용</Text>
+          </Pressable>
+        </View>
+      }
+    >
       <Text style={sh.sheetTitle}>알림</Text>
       <Text style={sh.sheetBody}>여러 개를 함께 선택할 수 있어요.</Text>
       <View style={sh.chipWrap}>
@@ -369,15 +423,7 @@ function ReminderSheet({
           </Pressable>
         ))}
       </View>
-      <View style={sh.btnRow}>
-        <Pressable style={sh.btnGhost} onPress={onClose}>
-          <Text style={sh.btnGhostTxt}>취소</Text>
-        </Pressable>
-        <Pressable style={sh.btnPrimary} onPress={() => onApply(draft)}>
-          <Text style={sh.btnPrimaryTxt}>적용</Text>
-        </Pressable>
-      </View>
-    </BottomSheet>
+    </SheetModal>
   );
 }
 
@@ -400,7 +446,16 @@ function TzSheet({
     );
   }, [q]);
   return (
-    <BottomSheet>
+    <SheetModal
+      onClose={onClose}
+      footer={
+        <View style={sh.btnRow}>
+          <Pressable style={sh.btnGhost} onPress={onClose}>
+            <Text style={sh.btnGhostTxt}>닫기</Text>
+          </Pressable>
+        </View>
+      }
+    >
       <Text style={sh.sheetTitle}>시간대</Text>
       <TextInput
         style={sh.search}
@@ -409,7 +464,7 @@ function TzSheet({
         placeholder="도시 또는 영문 검색 (예: 런던, London)"
         placeholderTextColor={C.sub}
       />
-      <ScrollView style={sh.tzList} keyboardShouldPersistTaps="handled">
+      <ScrollView style={sh.tzList} nestedScrollEnabled keyboardShouldPersistTaps="handled">
         {list.map((t) => (
           <Pressable
             key={t.id}
@@ -423,61 +478,43 @@ function TzSheet({
         ))}
         {list.length === 0 && <Text style={sh.hintTxt}>검색 결과가 없어요.</Text>}
       </ScrollView>
-      <View style={sh.btnRow}>
-        <Pressable style={sh.btnGhost} onPress={onClose}>
-          <Text style={sh.btnGhostTxt}>닫기</Text>
-        </Pressable>
-      </View>
-    </BottomSheet>
+    </SheetModal>
   );
 }
 
-/* ---------- 캘린더 선택 시트 — 개인 + 공유 캘린더 목록 (이름·색 점) ---------- */
-export interface CalendarOption {
-  value: string; // 이벤트에 기록되는 캘린더 id (예: '개인', '공유·가족')
-  name: string; // 표시 이름
-  color: string;
-  role?: string; // 공유 캘린더 권한 (설명 표시용)
-}
-
-function calendarOptions(shared: SharedCalendar[]): CalendarOption[] {
-  const opts: CalendarOption[] = [{ value: PERSONAL_CAL_ID, name: '개인', color: C.navy }];
-  for (const c of shared) {
-    opts.push({
-      value: c.id, // id로 구분 — 동명 캘린더도 별도 항목
-      name: c.name,
-      color: c.role === '소유자' ? C.rust : c.role === '편집자' ? C.green : C.sub,
-      role: c.role,
-    });
-  }
-  return opts;
-}
-
+/* ---------- 캘린더 선택 시트 — 기본(개인) + 직접 만든 캘린더 ---------- */
 function CalendarSheet({ value, onApply, onClose }: { value: string; onApply: (v: string) => void; onClose: () => void }) {
   const store = useStore();
-  const options = calendarOptions(store.sharedCalendars);
+  const options = [PERSONAL_CAL_ID, ...store.sharedCalendars.map((c) => c.id)].map((id) => ({
+    value: id,
+    name: calendarLabel(id, store.sharedCalendars),
+    color: calendarColor(id, store.sharedCalendars),
+  }));
   return (
-    <BottomSheet>
+    <SheetModal
+      onClose={onClose}
+      footer={
+        <View style={sh.btnRow}>
+          <Pressable style={sh.btnGhost} onPress={onClose}>
+            <Text style={sh.btnGhostTxt}>닫기</Text>
+          </Pressable>
+        </View>
+      }
+    >
       <Text style={sh.sheetTitle}>캘린더</Text>
-      <Text style={sh.sheetBody}>이 일정을 기록할 캘린더를 선택해 주세요.</Text>
+      <Text style={sh.sheetBody}>이 일정을 기록할 캘린더를 선택해 주세요. 새 캘린더는 설정에서 만들 수 있어요.</Text>
       <View style={{ marginTop: 6 }}>
         {options.map((o) => (
           <Pressable key={o.value} style={[sh.calRow, o.value === value && sh.tzRowSel]} onPress={() => onApply(o.value)}>
             <View style={[sh.calDot, { backgroundColor: o.color }]} />
             <View style={{ flex: 1 }}>
-              <Text style={[sh.tzLabel, o.value === value && { color: C.navy }]}>{o.name}</Text>
-              {o.role ? <Text style={sh.tzId}>{o.role} · 구성원과 일정 공유</Text> : <Text style={sh.tzId}>나만 보는 캘린더</Text>}
+              <Text style={[sh.calName, o.value === value && { color: C.navy }]}>{o.name}</Text>
             </View>
             {o.value === value && <Text style={sh.calCheck}>✓</Text>}
           </Pressable>
         ))}
       </View>
-      <View style={sh.btnRow}>
-        <Pressable style={sh.btnGhost} onPress={onClose}>
-          <Text style={sh.btnGhostTxt}>닫기</Text>
-        </Pressable>
-      </View>
-    </BottomSheet>
+    </SheetModal>
   );
 }
 
@@ -495,7 +532,25 @@ function LocationSheet({
 }) {
   const [draft, setDraft] = useState(value ?? '');
   return (
-    <BottomSheet>
+    <SheetModal
+      onClose={onClose}
+      footer={
+        <View style={sh.btnRow}>
+          <Pressable
+            style={sh.btnGhost}
+            onPress={() => {
+              setDraft('');
+              onApply(undefined); // 장소 제거
+            }}
+          >
+            <Text style={sh.btnGhostTxt}>제거</Text>
+          </Pressable>
+          <Pressable style={sh.btnPrimary} onPress={() => onApply(draft.trim() || undefined)}>
+            <Text style={sh.btnPrimaryTxt}>적용</Text>
+          </Pressable>
+        </View>
+      }
+    >
       <Text style={sh.sheetTitle}>장소</Text>
       <Text style={sh.sheetBody}>장소를 입력하거나 최근 장소를 선택해 주세요.</Text>
       <TextInput
@@ -519,21 +574,7 @@ function LocationSheet({
           </View>
         </>
       )}
-      <View style={sh.btnRow}>
-        <Pressable
-          style={sh.btnGhost}
-          onPress={() => {
-            setDraft('');
-            onApply(undefined); // 장소 제거
-          }}
-        >
-          <Text style={sh.btnGhostTxt}>제거</Text>
-        </Pressable>
-        <Pressable style={sh.btnPrimary} onPress={() => onApply(draft.trim() || undefined)}>
-          <Text style={sh.btnPrimaryTxt}>적용</Text>
-        </Pressable>
-      </View>
-    </BottomSheet>
+    </SheetModal>
   );
 }
 
@@ -541,7 +582,25 @@ function LocationSheet({
 function MemoSheet({ value, onApply, onClose }: { value?: string; onApply: (v?: string) => void; onClose: () => void }) {
   const [draft, setDraft] = useState(value ?? '');
   return (
-    <BottomSheet>
+    <SheetModal
+      onClose={onClose}
+      footer={
+        <View style={sh.btnRow}>
+          <Pressable
+            style={sh.btnGhost}
+            onPress={() => {
+              setDraft('');
+              onApply(undefined); // 메모 제거
+            }}
+          >
+            <Text style={sh.btnGhostTxt}>제거</Text>
+          </Pressable>
+          <Pressable style={sh.btnPrimary} onPress={() => onApply(draft.trim() || undefined)}>
+            <Text style={sh.btnPrimaryTxt}>적용</Text>
+          </Pressable>
+        </View>
+      }
+    >
       <Text style={sh.sheetTitle}>메모</Text>
       <Text style={sh.sheetBody}>여러 줄로 입력할 수 있어요.</Text>
       <TextInput
@@ -553,21 +612,7 @@ function MemoSheet({ value, onApply, onClose }: { value?: string; onApply: (v?: 
         multiline
         textAlignVertical="top"
       />
-      <View style={sh.btnRow}>
-        <Pressable
-          style={sh.btnGhost}
-          onPress={() => {
-            setDraft('');
-            onApply(undefined); // 메모 제거
-          }}
-        >
-          <Text style={sh.btnGhostTxt}>제거</Text>
-        </Pressable>
-        <Pressable style={sh.btnPrimary} onPress={() => onApply(draft.trim() || undefined)}>
-          <Text style={sh.btnPrimaryTxt}>적용</Text>
-        </Pressable>
-      </View>
-    </BottomSheet>
+    </SheetModal>
   );
 }
 
@@ -663,6 +708,7 @@ export function EventFormFields({
         <RepeatSheet
           value={values.repeat}
           weekday={values.weekday}
+          startWeekday={new Date(`${values.date}T00:00:00`).getDay()}
           until={values.repeatUntil}
           onApply={(repeat, weekday, repeatUntil) => {
             patch({ repeat, weekday, repeatUntil });
@@ -741,10 +787,9 @@ const sh = StyleSheet.create({
   calWeek: { flexDirection: 'row', marginTop: 10 },
   calWeekDay: { flex: 1, textAlign: 'center', fontSize: 12, color: C.sub, fontWeight: '700' },
   calGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 4 },
-  calCell: { width: `${100 / 7}%` as unknown as number, aspectRatio: 1, alignItems: 'center', justifyContent: 'center' },
+  calCell: { width: `${100 / 7}%` as unknown as number, height: 42, alignItems: 'center', justifyContent: 'center' },
   calCellSel: { backgroundColor: C.navy, borderRadius: 12 },
   calDay: { fontSize: 15, color: C.ink, fontWeight: '600' },
-  chipScroll: { maxHeight: 240, marginTop: 8 },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
   chip: {
     paddingHorizontal: 14,
@@ -756,6 +801,7 @@ const sh = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  timeChip: { width: 48, height: 42, paddingHorizontal: 0 },
   chipSel: { backgroundColor: C.navy, borderColor: C.navy },
   chipTxt: { fontSize: 14, fontWeight: '700', color: C.ink },
   untilRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
@@ -776,6 +822,7 @@ const sh = StyleSheet.create({
   btnPrimary: { flex: 1, height: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.navy },
   btnPrimaryTxt: { color: C.white, fontSize: 16, fontWeight: '800' },
   calRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.divider },
+  calName: { fontSize: 15, fontWeight: '800', color: C.ink },
   calDot: { width: 12, height: 12, borderRadius: 6 },
   calCheck: { fontSize: 16, fontWeight: '800', color: C.navy },
   memoInput: { height: 110, paddingTop: 12 },

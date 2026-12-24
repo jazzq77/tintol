@@ -1,5 +1,5 @@
 // 기기 식별자 — 병합 시 타임스탬프 동률의 결정적 tiebreak용 (기기별 고정, AsyncStorage 영속)
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { kv as AsyncStorage } from './kv';
 
 const KEY = 'tintol:device:v1';
 let cached: string | null = null;

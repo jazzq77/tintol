@@ -3,14 +3,14 @@
 // calendarId 리팩터링: 저장 데이터에 calendarId가 없고 이름(calendar)만 있던 구형 항목은
 // 공유 캘린더 목록을 보고 id로 마이그레이션한다(모르는 이름 → 개인 폴백, 이벤트는 절대 폐기 안 함).
 // 웹에서는 AsyncStorage가 localStorage로 매핑됨.
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { kv as AsyncStorage } from './kv';
 import { Event, RepeatRule, SharedCalendar } from './types';
 import { PERSONAL_CAL_ID, migrateLegacyCalendarName } from './calendars';
 
 const KEY = 'tintol:events:v1';
 
 // 저장된 데이터의 필수 필드를 검증해 손상 항목 제거 (필드 일부 누락은 기본값으로 보정)
-function sanitize(raw: unknown, cals: SharedCalendar[]): Event | null {
+export function sanitizeEvent(raw: unknown, cals: SharedCalendar[]): Event | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as Record<string, unknown>;
   if (typeof r.id !== 'string' || !r.id.trim() || typeof r.title !== 'string' || !r.title || typeof r.date !== 'string') return null;
@@ -44,36 +44,37 @@ function sanitize(raw: unknown, cals: SharedCalendar[]): Event | null {
     endDate: typeof r.endDate === 'string' ? r.endDate : undefined,
     weekday: typeof r.weekday === 'number' ? r.weekday : undefined,
     repeatUntil: typeof r.repeatUntil === 'string' ? r.repeatUntil : undefined,
+    updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : undefined,
+    updatedBy: typeof r.updatedBy === 'string' ? r.updatedBy : undefined,
     exDates: Array.isArray(r.exDates) ? r.exDates.filter((x): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x)) : undefined,
   };
 }
 
+// 읽을 수 없는 원본은 덮어쓰기 전에 따로 보관한다 (이후 저장으로 사라지지 않게)
+async function keepDamaged(raw: string): Promise<void> {
+  await AsyncStorage.setItem(`${KEY}:damaged:${Date.now()}`, raw);
+}
+
+// 저장소 읽기 자체가 실패하면 예외를 던진다 — 빈 목록으로 시작해 기존 데이터를 덮어쓰는 것을 막기 위함
 export async function loadEvents(cals: SharedCalendar[]): Promise<Event[]> {
+  const raw = await AsyncStorage.getItem(KEY);
+  if (!raw) return [];
+  let parsed: unknown;
   try {
-    const raw = await AsyncStorage.getItem(KEY);
-    if (!raw) return []; // 저장된 값 없음 → 시드 사용
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return []; // 손상 데이터 폴백
-    return parsed.map((x) => sanitize(x, cals)).filter((e): e is Event => e !== null);
+    parsed = JSON.parse(raw);
   } catch {
-    return []; // 파싱 실패·저장소 오류 → 시드 사용
+    parsed = null;
   }
+  if (!Array.isArray(parsed)) {
+    await keepDamaged(raw);
+    return [];
+  }
+  const list = parsed.map((x) => sanitizeEvent(x, cals)).filter((e): e is Event => e !== null);
+  if (list.length < parsed.length) await keepDamaged(raw);
+  return list;
 }
 
+// 저장 실패는 호출한 쪽에서 사용자에게 알린다
 export async function saveEvents(list: Event[]): Promise<void> {
-  try {
-    await AsyncStorage.setItem(KEY, JSON.stringify(list));
-  } catch {
-    // 저장 실패는 무시 — 세션 내 목록은 유지
-  }
-}
-
-// 앱 첫 실행 판별: 저장된 이벤트가 아예 없으면 true (시드 사용), 있으면 false
-export async function hasStoredEvents(): Promise<boolean> {
-  try {
-    const raw = await AsyncStorage.getItem(KEY);
-    return raw !== null && JSON.parse(raw) !== null;
-  } catch {
-    return false;
-  }
+  await AsyncStorage.setItem(KEY, JSON.stringify(list));
 }
