@@ -35,13 +35,13 @@ class DeviceCalendarModule : Module() {
     }
 
     AsyncFunction("getEvents") { calendarId: String ->
-      val inCalendar = "${Events.CALENDAR_ID} = ? AND ${Events.DELETED} = 0"
+      // 알림 표에는 캘린더 정보가 없어 전체를 읽고 일정 번호로 찾는다
       val reminders = HashMap<String, MutableList<Int>>()
       query(
         Reminders.CONTENT_URI,
         arrayOf(Reminders.EVENT_ID, Reminders.MINUTES),
-        "${Reminders.METHOD} IN (${Reminders.METHOD_DEFAULT}, ${Reminders.METHOD_ALERT}) AND $inCalendar",
-        arrayOf(calendarId)
+        "${Reminders.METHOD} IN (?, ?)",
+        arrayOf(Reminders.METHOD_DEFAULT.toString(), Reminders.METHOD_ALERT.toString())
       ) { c -> reminders.getOrPut(c.getString(0)) { mutableListOf() }.add(c.getInt(1)) }
 
       val columns = arrayOf(
@@ -50,7 +50,7 @@ class DeviceCalendarModule : Module() {
         Events.RRULE, Events.RDATE, Events.EXDATE,
         Events.ORIGINAL_ID, Events.ORIGINAL_SYNC_ID, Events.ORIGINAL_INSTANCE_TIME, Events.STATUS, Events.DISPLAY_COLOR
       )
-      query(Events.CONTENT_URI, columns, inCalendar, arrayOf(calendarId)) { c ->
+      query(Events.CONTENT_URI, columns, "${Events.CALENDAR_ID} = ? AND ${Events.DELETED} = 0", arrayOf(calendarId)) { c ->
         val id = c.getString(0)
         mapOf(
           "id" to id,
