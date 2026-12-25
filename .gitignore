@@ -5,7 +5,7 @@ server/data.json
 secrets/
 .env
 *.log
-android/
-ios/
+/android/
+/ios/
 /actionlint
 tintol-web-8082.zip

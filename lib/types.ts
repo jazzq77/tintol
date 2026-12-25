@@ -41,6 +41,7 @@ export interface Event {
   repeatCount?: number; // 횟수로 끝나는 반복의 전체 횟수 — 실제 종료일은 repeatUntil에 함께 저장
   color?: number; // 색상 번호 0~3 (없으면 캘린더에서 정함)
   exDates?: string[]; // 반복 시리즈에서 제외된 회차 날짜 (SCR-22 '이번만' 삭제·분리 — iCalendar EXDATE 방식)
+  sourceId?: string; // 구글에서 가져온 일정의 원래 식별자 — 다시 가져올 때 중복을 막는 기준
   updatedAt?: number; // 마지막 변경 시각(ms) — 기기 간 병합 시 항목별 신규 승부 기준
   updatedBy?: string; // 마지막 변경 기기 id — 타임스탬프 동률 시 결정적 tiebreak
 }

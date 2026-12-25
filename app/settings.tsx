@@ -149,6 +149,12 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
 
+        <Text style={s.section}>구글 일정</Text>
+        <Pressable style={[s.card, { marginTop: 4 }]} onPress={() => router.push('/google-import')} accessibilityRole="button">
+          <Text style={s.cardName}>구글 일정 가져오기 ›</Text>
+          <Text style={s.cardMeta}>틴톨에 있는 일정은 그대로 두고, 없는 일정만 추가해요.</Text>
+        </Pressable>
+
         <Text style={s.section}>캘린더</Text>
         <Pressable style={[s.card, { marginTop: 4 }]} onPress={() => router.push('/calendars')}>
           <Text style={s.cardName}>내 캘린더 관리 ›</Text>

@@ -50,6 +50,7 @@ export default function RootLayout() {
         <Stack.Screen name="repeat-scope" options={SHEET} />
         <Stack.Screen name="settings" />
         <Stack.Screen name="calendars" />
+        <Stack.Screen name="google-import" />
       </Stack>
     </StoreProvider>
   );

@@ -42,6 +42,7 @@ interface StoreValue {
   deleteEvent(id: string, scope?: RepeatScope, occDate?: string): void;
   undoDelete(): void;
   clearToast(): void;
+  importEvents(list: Omit<Event, 'id'>[]): void;
   importBackup(data: BackupData): { added: number; updated: number };
   restoreSnapshot(snap: { events: Event[]; calendars: SharedCalendar[]; histories: Record<string, HistoryEntry[]> }): void;
 }
@@ -385,6 +386,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const clearToast = useCallback(() => setToast(null), []);
 
+  // 다른 캘린더에서 가져온 일정 추가 — 지금 일정은 건드리지 않는다
+  const importEvents = useCallback(
+    (list: Omit<Event, 'id'>[]) => {
+      const added = list.map((e, i) => stamp<Event>(withCountEnd({ ...e, id: `${newId('g')}-${i}` })));
+      setEvents((prev) => {
+        const next = sortEvents([...prev, ...added]);
+        persistEvents(next);
+        return next;
+      });
+    },
+    [persistEvents, stamp]
+  );
+
   // 백업 파일 가져오기 — 지금 일정은 지우지 않고 합친다. 같은 일정은 더 최근에 수정한 쪽을 남긴다.
   const importBackup = useCallback(
     (data: BackupData) => {
@@ -494,6 +508,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     deleteEvent,
     undoDelete,
     clearToast,
+    importEvents,
     importBackup,
     restoreSnapshot,
   };

@@ -1,0 +1,9 @@
+com.tintol.devicecalendar.device-calendar-pngs-0 /home/user/tintol/modules/device-calendar/android/build/generated/res/pngs/release
+com.tintol.devicecalendar.device-calendar-updated_navigation_xml-1 /home/user/tintol/modules/device-calendar/android/build/generated/updated_navigation_xml/release
+com.tintol.devicecalendar.device-calendar-mergeReleaseResources-2 /home/user/tintol/modules/device-calendar/android/build/intermediates/incremental/release/mergeReleaseResources/merged.dir
+com.tintol.devicecalendar.device-calendar-mergeReleaseResources-3 /home/user/tintol/modules/device-calendar/android/build/intermediates/incremental/release/mergeReleaseResources/stripped.dir
+com.tintol.devicecalendar.device-calendar-release-4 /home/user/tintol/modules/device-calendar/android/build/intermediates/merged_res/release/mergeReleaseResources
+com.tintol.devicecalendar.device-calendar-release-5 /home/user/tintol/modules/device-calendar/android/build/intermediates/packaged_res/release/packageReleaseResources
+com.tintol.devicecalendar.device-calendar-main-6 /home/user/tintol/modules/device-calendar/android/src/main/res
+com.tintol.devicecalendar.device-calendar-release-7 /home/user/tintol/modules/device-calendar/android/src/release/res
+gradleHome-0 /root/.gradle

@@ -47,6 +47,7 @@ export function sanitizeEvent(raw: unknown, cals: SharedCalendar[]): Event | nul
     repeatCal: r.repeatCal === 'lunar' || r.repeatCal === 'solar' ? r.repeatCal : undefined,
     repeatCount: typeof r.repeatCount === 'number' && r.repeatCount >= 1 ? Math.floor(r.repeatCount) : undefined,
     color: typeof r.color === 'number' && [0, 1, 2, 3].includes(r.color) ? r.color : undefined,
+    sourceId: typeof r.sourceId === 'string' ? r.sourceId : undefined,
     updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : undefined,
     updatedBy: typeof r.updatedBy === 'string' ? r.updatedBy : undefined,
     exDates: Array.isArray(r.exDates) ? r.exDates.filter((x): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x)) : undefined,

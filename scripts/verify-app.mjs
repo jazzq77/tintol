@@ -137,6 +137,30 @@ try {
   await reload();
   t('모두 삭제 후 다시 열어도 비어 있음', await has('2017–2026 · 0개 해에 약속 0개'));
   t('가로 넘침 없음', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  // 구글 일정 가져오기 (내보낸 파일) — 두 번 가져와도 겹치지 않음
+  await reload();
+  const mine = await stored();
+  const ics = ['BEGIN:VCALENDAR', 'X-WR-CALNAME:내 구글', 'BEGIN:VEVENT', 'DTSTART;TZID=Asia/Seoul:20261228T140000', 'DTEND;TZID=Asia/Seoul:20261228T150000', 'UID:g1@google.com', 'SUMMARY:구글 검진', 'END:VEVENT',
+    'BEGIN:VEVENT', 'DTSTART;VALUE=DATE:20181224', 'DTEND;VALUE=DATE:20181225', 'UID:g2@google.com', 'SUMMARY:옛날 여행', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const pick = async () => {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), vis('내보낸 파일 고르기').click()]);
+    await chooser.setFiles({ name: '내 구글.ics', mimeType: 'text/calendar', buffer: Buffer.from(ics) });
+    await page.waitForTimeout(500);
+  };
+  await label('설정');
+  await tap('구글 일정 가져오기 ›');
+  await shot('12-google');
+  await pick();
+  t('가져오기 전에 캘린더와 개수를 보여줌', (await has('내 구글')) && (await has('일정 2개')) && (await has('2개 가져오기')) && (await stored()).length === mine.length);
+  await shot('13-google-pick');
+  await tap('2개 가져오기');
+  const merged = await stored();
+  t('원래 일정은 그대로 두고 2개 추가', (await has('일정 2개를 가져왔어요')) && merged.length === mine.length + 2 && mine.every((m) => merged.some((x) => JSON.stringify(x) === JSON.stringify(m))));
+  await shot('14-google-done');
+  await pick();
+  t('다시 가져오면 모두 건너뜀', (await has('새 일정 0개 · 이미 있어서 건너뛸 일정 2개')) && (await stored()).length === merged.length);
+  await reload();
+  t('가져온 옛 일정이 10년간의 오늘에 보임', await has('옛날 여행'));
 } catch (e) {
   t('중단: ' + String(e).split('\n').slice(0, 3).join(' '), false);
   await shot('99-fail');

@@ -17,6 +17,7 @@
     "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.6",
     "expo-updates": "~58.0.23",
+    "fflate": "^0.8.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
@@ -48,7 +49,8 @@
     "verify:env-override": "node scripts/verify-env-override.mjs",
     "verify:critical": "node scripts/verify-critical.mjs",
     "verify:data": "node scripts/verify-data.mjs",
-    "verify:app": "node scripts/verify-app.mjs"
+    "verify:app": "node scripts/verify-app.mjs",
+    "verify:google-import": "node scripts/verify-google-import.mjs"
   },
   "private": true
 }
