@@ -1,4 +1,4 @@
-// 마이그레이션 시나리오 상세 화면 진입 자동화 (7/7 PASS 확인판 — agent-runs/scenarios-verify2.js와 동일 로직)
+// 마이그레이션 시나리오 수정 창 진입 자동화 (7/7 PASS 확인판 — agent-runs/scenarios-verify2.js와 동일 로직)
 // 재실행 방법:
 //   1) 웹 빌드 + 정적 서버:  npx expo export --platform web && python3 -m http.server 8099 --directory dist
 //   2) Playwright 설치:      npm i --no-save playwright && npx playwright install chromium
@@ -7,7 +7,7 @@
 // 옵션:  --url/-u  앱 URL        (기본 http://127.0.0.1:8099, 환경변수 BASE_URL로도 지정 가능)
 //        --out/-o  스크린샷 출력 디렉터리 (기본 agent-runs, 환경변수 SHOT_DIR로도 지정 가능)
 // 종료 코드: 전 시나리오 PASS = 0, FAIL 1건이라도 = 1 (CI 사용 가능)
-// 검증 기준: 렌더된 상세 DOM 텍스트만 사용(시드·목록 행 텍스트 아님). 행 없음/타임아웃/미진입 = FAIL
+// 검증 기준: 수정 창에 실제로 채워진 값만 사용(시드·목록 행 텍스트 아님). 행 없음/타임아웃/미진입 = FAIL
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -31,37 +31,37 @@ const CALS = JSON.stringify([
   { id: 'cal-work', name: '회사 캘린더', members: 6, role: '편집자' },
 ]);
 
-// 7개 시나리오 (시나리오 8 '서울 시간'은 detail-tz 런에서 PASS 확인済이라 제외 — scripts/verify-detail-tz.mjs 참조)
+// 7개 시나리오 (시간대 확인은 scripts/verify-detail-tz.mjs)
 const SCENARIOS = [
   { key: 's1-legacy-prefix', title: '공유·X 일정',
     events: [{ id: 'e-s1', title: '공유·X 일정', date: '2026-12-14', start: '09:00', end: '10:00', allDay: false, timezone: '서울', repeat: '없음', reminder: '없음', calendar: '공유·가족' }],
-    expect: ['공유·X 일정', '09:00–10:00', '서울 시간', '가족 캘린더'] },
+    expect: ['공유·X 일정', '시작 시간 오전 09:00', '종료 시간 오전 10:00', '캘린더 가족 캘린더'] },
   { key: 's2-legacy-fullname', title: '풀네임 일정',
     events: [{ id: 'e-s2', title: '풀네임 일정', date: '2026-12-14', start: '11:00', end: '12:00', allDay: false, timezone: '서울', repeat: '없음', reminder: '없음', calendar: '가족 캘린더' }],
-    expect: ['풀네임 일정', '11:00–12:00', '서울 시간', '가족 캘린더'] },
+    expect: ['풀네임 일정', '시작 시간 오전 11:00', '종료 시간 오후 12:00', '캘린더 가족 캘린더'] },
   { key: 's3-legacy-unique', title: '회사 일정',
     events: [{ id: 'e-s3', title: '회사 일정', date: '2026-12-14', start: '14:00', end: '15:00', allDay: false, timezone: '서울', repeat: '없음', reminder: '없음', calendar: '회사 캘린더' }],
-    expect: ['회사 일정', '14:00–15:00', '서울 시간', '회사 캘린더'] },
+    expect: ['회사 일정', '시작 시간 오후 02:00', '종료 시간 오후 03:00', '캘린더 회사 캘린더'] },
   { key: 's4-legacy-unknown', title: '사라진 캘 일정',
     events: [{ id: 'e-s4', title: '사라진 캘 일정', date: '2026-12-14', start: '16:00', end: '17:00', allDay: false, timezone: '서울', repeat: '없음', reminder: '없음', calendar: '공유·없는캘' }],
-    expect: ['사라진 캘 일정', '16:00–17:00', '서울 시간', '개인'] },
+    expect: ['사라진 캘 일정', '시작 시간 오후 04:00', '종료 시간 오후 05:00', '캘린더 개인'] },
   { key: 's5-legacy-personal', title: '종일 개인 일정',
     events: [{ id: 'e-s5', title: '종일 개인 일정', date: '2026-12-14', start: '09:00', end: '10:00', allDay: true, timezone: '서울', repeat: '없음', reminder: '없음', calendar: '개인' }],
-    expect: ['종일 개인 일정', '종일', '서울 시간', '개인'] },
+    expect: ['종일 개인 일정', '종일 켜짐', '캘린더 개인'] },
   { key: 's6-corrupt-discarded', title: '정상 일정 (손상 옆)',
     events: [
       { id: 'e-s6', title: '정상 일정 (손상 옆)', date: '2026-12-14', start: '13:00', end: '14:00', allDay: false, timezone: '서울', repeat: '없음', reminder: '없음', calendar: '개인' },
       { id: '', title: '손상 항목', date: '2026-12-14' },
     ],
-    expect: ['정상 일정 (손상 옆)', '13:00–14:00', '서울 시간'],
+    expect: ['정상 일정 (손상 옆)', '시작 시간 오후 01:00', '종료 시간 오후 02:00'],
     listMustNotContain: '손상 항목' },
   { key: 's7-same-name-cals', title: 'A캘 일정',
     events: [
       { id: 'e-s7a', title: 'A캘 일정', date: '2026-12-14', start: '10:00', end: '11:00', allDay: false, timezone: '서울', repeat: '없음', reminder: '없음', calendar: '공유·가족' },
       { id: 'e-s7b', title: 'B캘 일정', date: '2026-12-14', start: '18:00', end: '19:00', allDay: false, timezone: '서울', repeat: '없음', reminder: '없음', calendarId: 'cal-team-gajung' },
     ],
-    expect: ['A캘 일정', '10:00–11:00', '서울 시간', '가족 캘린더'],
-    second: { title: 'B캘 일정', expect: ['B캘 일정', '18:00–19:00', '서울 시간', '가족 캘린더'] } },
+    expect: ['A캘 일정', '시작 시간 오전 10:00', '종료 시간 오전 11:00', '캘린더 가족 캘린더'],
+    second: { title: 'B캘 일정', expect: ['B캘 일정', '시작 시간 오후 06:00', '종료 시간 오후 07:00', '캘린더 가족 캘린더'] } },
 ];
 
 const seedExpr = (sc) =>
@@ -80,23 +80,37 @@ const clickExpr = (title) =>
 
 const LIST_EXPR = "(() => document.body.innerText.replace(/\\n+/g, ' | '))()";
 
+// 수정 창에 채워진 값 — 제목, 시작·종료, 종일, 고른 캘린더
+const FORM_EXPR = `(() => {
+  const labels = [...document.querySelectorAll('[aria-label]')];
+  const out = [...document.querySelectorAll('input')].map((e) => e.value);
+  for (const e of labels) {
+    const l = e.getAttribute('aria-label');
+    if (/^(시작|종료) (날짜|시간)/.test(l)) out.push(l);
+    if (l === '종일') out.push(e.getAttribute('aria-checked') === 'true' ? '종일 켜짐' : '종일 꺼짐');
+    if (/^캘린더 /.test(l) && e.getAttribute('aria-selected') === 'true') out.push(l);
+  }
+  return out.join(' | ');
+})()`;
+
 async function enterDetail(page, title) {
   const clicked = await page.evaluate(clickExpr(title));
   if (clicked !== 'CLICKED') return { click: clicked, entered: false };
   let entered = true;
   try {
-    await page.waitForSelector('text=수정', { timeout: 8000 }); // 상세 전용 액션 버튼 = 진입 판정
+    await page.waitForSelector('text=약속 수정', { timeout: 8000 }); // 수정 창 제목 = 진입 판정
     await page.waitForTimeout(600);
   } catch {
     entered = false; // 타임아웃 = 미진입
   }
-  const text = entered ? await page.evaluate(LIST_EXPR) : null;
+  const text = entered ? await page.evaluate(FORM_EXPR) : null;
   return { click: clicked, entered, text };
 }
 
 async function runScenario(browser, sc) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: BROWSER_TZ });
   const page = await context.newPage();
+  await page.clock.setFixedTime(new Date('2026-12-14T13:00:00Z')); // 앱은 오늘 날짜로 열리므로 시드 날짜에 고정 (서울·뉴욕 모두 14일)
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const out = { key: sc.key, pageErrors: errors };
@@ -119,8 +133,8 @@ async function runScenario(browser, sc) {
     await page.screenshot({ path: out.shot });
 
     if (sc.second && out.entered) {
-      // ‹ 14일 목록으로 복귀 후 두 번째 일정 상세 진입 (동명 캘린더 두 이벤트 모두 검증)
-      await page.evaluate("(() => { const els = [...document.querySelectorAll('div,span')]; const back = els.filter(e => e.textContent.includes('14일 목록') && e.children.length === 0); back[back.length - 1]?.click(); })()");
+      // 창을 닫고 두 번째 약속을 연다 (동명 캘린더 두 이벤트 모두 검증)
+      await page.getByLabel('창 닫기').last().click();
       await page.waitForTimeout(1200);
       const d2 = await enterDetail(page, sc.second.title);
       out.click2 = d2.click;
@@ -143,7 +157,7 @@ const firstPass = (r, sc) =>
 const secondPass = (r) => r.detailText2 !== undefined ? r.entered2 && (r.checks2 ?? []).every((c) => c.ok) : null;
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const results = [];
   for (const sc of SCENARIOS) {
     const r = await runScenario(browser, sc);

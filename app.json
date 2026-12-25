@@ -23,7 +23,15 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.tintol.app",
       "permissions": [
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "USE_EXACT_ALARM"
+      ],
+      "versionCode": 2,
+      "allowBackup": true,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
       ]
     },
     "web": {
@@ -34,7 +42,7 @@
       [
         "expo-notifications",
         {
-          "color": "#23374a"
+          "color": "#1d1c1a"
         }
       ],
       [
@@ -45,7 +53,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#faf5eb"
         }
-      ]
+      ],
+      "expo-sqlite"
     ],
     "scheme": "tintol",
     "updates": {

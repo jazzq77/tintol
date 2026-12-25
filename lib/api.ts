@@ -1,11 +1,13 @@
 // 백엔드 API 클라이언트 — 개발용 동기화 서버(server/index.mjs)와 통신
 // 서버 주소: EXPO_PUBLIC_API_URL (웹 빌드 시 인라인) → 개발 기본값 http://localhost:8790
 // 계정 정보(토큰)만 AsyncStorage에 저장, 데이터는 수동 백업/복원 방식 (offline-first 유지)
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { kv as AsyncStorage } from './kv';
 import { Event, HistoryEntry, SharedCalendar, Tombstone } from './types';
 
 const AUTH_KEY = 'tintol:auth:v1';
 const API = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:8790';
+// 서버 주소를 넣어 빌드했거나 개발 중일 때만 계정 기능을 보여준다 — 폰에서 localhost는 접속할 수 없음
+export const HAS_SERVER = !!process.env.EXPO_PUBLIC_API_URL || __DEV__;
 
 export interface AuthInfo {
   token: string;

@@ -1,21 +1,26 @@
-// 틴톨 상태 레이어 — mock 데이터 + React Context (스펙 §5 데이터 모델)
+// 틴톨 상태 레이어 — 기기 저장소 + React Context (스펙 §5 데이터 모델)
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { applyUpdate, applyDelete, applyUndo, isOccurrenceOn } from './repeat-ops';
-import { Event, HistoryEntry, LastDeletedInfo, RepeatRule, RepeatScope, SharedCalendar, ToastKind, CalendarRole } from './types';
-import { loadRecentLocations, saveRecentLocations } from './recent-locations';
+import { Alert, AppState, View } from 'react-native';
+import { Text } from '@/components/text';
+import { C } from './tokens';
+import { applyUpdate, applyDelete, applyUndo, withCountEnd } from './repeat-ops';
+import { repeatLabel } from './repeat';
+import { todayISO } from './date';
+import { Event, HistoryEntry, LastDeletedInfo, RepeatScope, SharedCalendar, ToastKind, CalendarRole } from './types';
 import { loadEvents, saveEvents } from './event-storage';
 import { loadHistories, saveHistories } from './history-storage';
 import { loadSharedCalendars, saveSharedCalendars } from './calendar-storage';
-import { PERSONAL_CAL_ID } from './calendars';
 import { rescheduleAll } from './notifications';
 import { pushAll, pullAll, getAuth, getClockOffset, Snapshot } from './api';
 import { mergeSnapshot } from './sync-merge';
 import { getDeviceId } from './device';
 import { loadTombstones, saveTombstones } from './tombstone-storage';
 import { Tombstone } from './types';
+import { BackupData, combineBackup } from './backup-format';
 
 interface ToastInfo {
   kind: ToastKind;
+  text: string;
   seq: number;
 }
 
@@ -27,93 +32,27 @@ interface StoreValue {
   selectedDate: string;
   toast: ToastInfo | null;
   lastDeleted: LastDeletedInfo | null;
-  restoredId: string | null;
-  showBadge: boolean;
-  scope: RepeatScope | null;
-  setScope(s: RepeatScope | null): void;
   sharedCalendars: SharedCalendar[];
   addCalendar(name: string): void;
   renameCalendar(id: string, newName: string): void;
   deleteCalendar(id: string): void;
-  inviteMember(id: string): void;
-  recentLocations: string[];
-  addRecentLocation(loc: string): void;
   setDate(d: string): void;
   addEvent(e: Omit<Event, 'id'>): void;
   updateEvent(id: string, patch: Partial<Omit<Event, 'id'>>, scope?: RepeatScope, occDate?: string): void;
   deleteEvent(id: string, scope?: RepeatScope, occDate?: string): void;
   undoDelete(): void;
   clearToast(): void;
-  clearBadge(): void;
-  ensureDemoEvent(): string;
+  importEvents(list: Omit<Event, 'id'>[]): void;
+  importBackup(data: BackupData): { added: number; updated: number };
   restoreSnapshot(snap: { events: Event[]; calendars: SharedCalendar[]; histories: Record<string, HistoryEntry[]> }): void;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
 
-// 시나리오 시드 — SCR-21(12/15)의 2건. 12/14는 SCR-01처럼 빈 날짜로 시작.
-const SEED_EVENTS: Event[] = [
-  {
-    id: 'e-hospital',
-    title: '병원 예약',
-    date: '2026-12-15',
-    start: '11:00',
-    end: '12:00',
-    allDay: false,
-    timezone: 'Asia/Seoul',
-    repeat: '없음' as RepeatRule,
-    reminder: '없음',
-    calendarId: PERSONAL_CAL_ID,
-  },
-  {
-    id: 'e-dinner',
-    title: '가족 저녁 식사',
-    date: '2026-12-15',
-    start: '19:00',
-    end: '20:30',
-    allDay: false,
-    timezone: 'Asia/Seoul',
-    repeat: '없음' as RepeatRule,
-    reminder: '없음',
-    calendarId: 'cal-family',
-  },
-  // SCR-22 데모 — 반복 일정(매주 월요일). 삭제·저장 시 범위 선택 시트가 선행됨
-  {
-    id: 'e-standup',
-    title: '주간 회의',
-    date: '2026-12-21',
-    start: '10:00',
-    end: '11:00',
-    allDay: false,
-    timezone: 'Asia/Seoul',
-    repeat: '매주' as RepeatRule,
-    weekday: 1,
-    reminder: '없음',
-    calendarId: PERSONAL_CAL_ID,
-  },
-];
-
-// SCR-23 공유 캘린더 시드 — 소유자/편집자/보기 전용 각 1개 (첫 실행 기본값)
-const SEED_CALENDARS: SharedCalendar[] = [
-  { id: 'cal-family', name: '가족 캘린더', members: 3, role: '소유자' },
-  { id: 'cal-team', name: '프로젝트 팀 캘린더', members: 6, role: '편집자' },
-  { id: 'cal-book', name: '독서 모임 캘린더', members: 8, role: '보기 전용' },
-];
-
-// SCR-01/13/21의 과거 기록(지난 10년의 이 날짜)
-const SEED_HISTORIES: Record<string, HistoryEntry[]> = {
-  '2026-12-14': [
-    { year: 2025, label: '1년 전', time: '14:00', title: '연말 전시 관람', calendar: '개인' },
-    { year: 2022, label: '4년 전', time: '종일', title: '겨울 여행', calendar: '개인' },
-  ],
-  '2026-12-15': [
-    { year: 2024, label: '2년 전', time: '15:00', title: '연말 보고서 제출', calendar: '개인' },
-    { year: 2021, label: '5년 전', time: '19:30', title: '동창 모임', calendar: '개인' },
-  ],
-};
-
-const DEMO_EVENT_ID = 'e-deadline';
-const DEMO_DATE = '2026-12-14';
+// 시각 + 난수 — 여러 기기의 백업을 합쳐도 겹치지 않게
+function newId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
 
 function sortEvents(list: Event[]): Event[] {
   return [...list].sort((a, b) => {
@@ -124,53 +63,44 @@ function sortEvents(list: Event[]): Event[] {
   });
 }
 
+// 저장이 안 됐는데 된 것처럼 보이면 안 되므로 바로 알린다
+function warnSaveFailed() {
+  Alert.alert('저장하지 못했어요', '기기 저장 공간을 확인한 뒤 다시 시도해 주세요. 앱을 닫으면 방금 바꾼 내용이 사라질 수 있어요.');
+}
+
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [events, setEvents] = useState<Event[]>(SEED_EVENTS);
-  const [histories, setHistories] = useState<Record<string, HistoryEntry[]>>(SEED_HISTORIES);
-  const [selectedDate, setSelectedDate] = useState(DEMO_DATE);
+  const [events, setEvents] = useState<Event[]>([]);
+  const [histories, setHistories] = useState<Record<string, HistoryEntry[]>>({});
+  const [selectedDate, setSelectedDate] = useState(todayISO);
   const [toast, setToast] = useState<ToastInfo | null>(null);
   const [lastDeleted, setLastDeleted] = useState<LastDeletedInfo | null>(null);
-  const [restoredId, setRestoredId] = useState<string | null>(null);
-  const [recentLocations, setRecentLocations] = useState<string[]>([
-    '강남 사무실 4층 회의실',
-    '스타벅스 시청점',
-    '우리 집',
-  ]);
+  const [ready, setReady] = useState(false); // 저장된 데이터를 다 읽은 뒤에만 화면을 연다
+  const [loadError, setLoadError] = useState(false);
   // AsyncStorage 하이드레이션: 마운트 후 저장된 목록 로드, 완료 전까지 저장 금지(초기 상태 덮어쓰기 방지)
-  const hydratedRef = useRef(false); // 장소 목록용
   const eventsHydratedRef = useRef(false); // 이벤트 목록용
   const histHydratedRef = useRef(false); // 과거 기록용
   useEffect(() => {
     let alive = true;
-    loadRecentLocations().then((saved) => {
-      if (!alive) return;
-      hydratedRef.current = true;
-      if (saved.length > 0) setRecentLocations(saved);
-    });
-    // 이벤트·공유 캘린더: 구형(이름만) 저장 데이터의 calendarId 마이그레이션을 위해
-    // 캘린더를 먼저 확정한 뒤 이벤트를 로드한다(체이닝)
-    loadSharedCalendars()
-      .then((cals) => {
-        if (!alive) return null;
+    // 캘린더를 먼저 확정한 뒤 이벤트를 로드한다 (구형 데이터의 calendarId 마이그레이션에 필요)
+    (async () => {
+      try {
+        const cals = await loadSharedCalendars();
+        const savedEvents = await loadEvents(cals);
+        const savedHistories = await loadHistories();
+        if (!alive) return;
+        setSharedCalendars(cals);
+        setEvents(sortEvents(savedEvents));
+        setHistories(savedHistories);
         calHydratedRef.current = true;
-        const effective = cals.length > 0 ? cals : SEED_CALENDARS;
-        setSharedCalendars(effective);
-        if (cals.length === 0) saveSharedCalendars(SEED_CALENDARS);
-        return loadEvents(effective);
-      })
-      .then((savedEvents) => {
-        if (!alive || savedEvents === null) return;
         eventsHydratedRef.current = true;
-        if (savedEvents.length > 0) setEvents(sortEvents(savedEvents));
-      });
-    // 과거 기록: 저장된 값이 있으면 시드 대신 사용, 없으면 시드를 저장해 이후 변경부터 유지
-    loadHistories().then((saved) => {
-      if (!alive) return;
-      histHydratedRef.current = true;
-      if (Object.keys(saved).length > 0) setHistories(saved);
-      else saveHistories(SEED_HISTORIES);
-    });
-    // 공유 캘린더 로드는 위 이벤트 체이닝에서 처리
+        histHydratedRef.current = true;
+        // 자동 동기화가 바로 뒤에 참조하므로 효과를 기다리지 않고 채운다
+        snapshotRef.current = { events: savedEvents, calendars: cals, histories: savedHistories };
+        setReady(true);
+      } catch {
+        if (alive) setLoadError(true); // 저장도 막혀 있으므로 기존 데이터는 그대로 남는다
+      }
+    })();
     return () => {
       alive = false;
     };
@@ -178,8 +108,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   // 알림 예약 — 이벤트 변경마다 전체 재예약(웹은 no-op, 권한 없으면 예약만 생략)
   useEffect(() => {
-    rescheduleAll(events);
-  }, [events]);
+    if (ready) rescheduleAll(events);
+  }, [events, ready]);
+
+  // 앱으로 돌아올 때 — 날짜가 바뀌었으면 '오늘'을 새 날짜로 옮기고, 다음 알림들을 다시 채운다
+  const eventsRef = useRef<Event[]>([]);
+  eventsRef.current = events;
+  const todayRef = useRef(todayISO());
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      const now = todayISO();
+      const before = todayRef.current;
+      if (now !== before) {
+        todayRef.current = now;
+        setSelectedDate((d) => (d === before ? now : d));
+      }
+      if (eventsHydratedRef.current) rescheduleAll(eventsRef.current);
+    });
+    return () => sub.remove();
+  }, []);
 
   // 과거 기록 변경을 AsyncStorage에 반영 (하이드레이션 완료 후에만 저장)
   const persistHistories = useCallback((next: Record<string, HistoryEntry[]>) => {
@@ -188,101 +136,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   // 공유 캘린더 변경을 AsyncStorage에 반영 (하이드레이션 완료 후에만 저장)
   const persistCalendars = useCallback((next: SharedCalendar[]) => {
-    if (calHydratedRef.current) saveSharedCalendars(next);
+    if (calHydratedRef.current) saveSharedCalendars(next).catch(warnSaveFailed);
   }, []);
-
-  const addCalendar = useCallback(
-    (name: string) => {
-      const trimmed = name.trim();
-      if (!trimmed) return;
-      setSharedCalendars((prev) => {
-        // 동명 캘린더 허용 — id로 구분하므로 이름 중복 검사 없음
-        const next = [...prev, { id: `cal-${Date.now()}`, name: trimmed, members: 1, role: '소유자' as CalendarRole }];
-        persistCalendars(next);
-        return next;
-      });
-    },
-    [persistCalendars]
-  );
-
-  const renameCalendar = useCallback(
-    (id: string, newName: string) => {
-      const trimmed = newName.trim();
-      if (!trimmed) return;
-      setSharedCalendars((prev) => {
-        const target = prev.find((c) => c.id === id);
-        if (!target || target.name === trimmed) return prev;
-        const next = prev.map((c) => (c.id === id ? { ...c, name: trimmed } : c));
-        persistCalendars(next);
-        // calendarId로 참조하므로 이벤트 재작성 불필요 — 이름은 표시 시점에 조회됨
-        return next;
-      });
-    },
-    [persistCalendars]
-  );
-
-  const deleteCalendar = useCallback(
-    (id: string) => {
-      setSharedCalendars((prev) => {
-        const target = prev.find((c) => c.id === id);
-        if (!target) return prev;
-        const next = prev.filter((c) => c.id !== id);
-        persistCalendars(next);
-        // 스펙: 권한을 잃은 캘린더의 일정은 목록·과거 기록에서도 사라짐 → id 기준 제거
-        setEvents((evPrev) => {
-          const evNext = sortEvents(evPrev.filter((ev) => ev.calendarId !== id));
-          if (eventsHydratedRef.current) saveEvents(evNext);
-          return evNext;
-        });
-        return next;
-      });
-    },
-    [persistCalendars]
-  );
-
-  const inviteMember = useCallback(
-    (id: string) => {
-      setSharedCalendars((prev) => {
-        const next = prev.map((c) => (c.id === id ? { ...c, members: Math.min(c.members + 1, 999) } : c));
-        persistCalendars(next);
-        return next;
-      });
-    },
-    [persistCalendars]
-  );
-
-  const addHistory = useCallback(
-    (date: string, entry: HistoryEntry) => {
-      setHistories((prev) => {
-        const next = { ...prev, [date]: [...(prev[date] ?? []), entry] };
-        persistHistories(next);
-        return next;
-      });
-    },
-    [persistHistories]
-  );
-
-  const clearHistory = useCallback(
-    (date: string) => {
-      setHistories((prev) => {
-        if (!(date in prev)) return prev;
-        const next = { ...prev };
-        delete next[date];
-        persistHistories(next);
-        return next;
-      });
-    },
-    [persistHistories]
-  );
 
   // 이벤트 변경을 AsyncStorage에 반영 (하이드레이션 완료 후에만 저장)
   const persistEvents = useCallback((next: Event[]) => {
-    if (eventsHydratedRef.current) saveEvents(next);
+    if (eventsHydratedRef.current) saveEvents(next).catch(warnSaveFailed);
   }, []);
-  const [sharedCalendars, setSharedCalendars] = useState<SharedCalendar[]>(SEED_CALENDARS);
-  const [showBadge, setShowBadge] = useState(false);
+  const [sharedCalendars, setSharedCalendars] = useState<SharedCalendar[]>([]);
   const calHydratedRef = useRef(false); // 공유 캘린더용
-  const [scope, setScopeState] = useState<RepeatScope | null>(null);
   const seqRef = useRef(0);
 
   // ── 자동 동기화 상태 ──
@@ -331,6 +193,83 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     saveTombstones(tombRef.current);
   }, []);
 
+  const addCalendar = useCallback(
+    (name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      setSharedCalendars((prev) => {
+        // 동명 캘린더 허용 — id로 구분하므로 이름 중복 검사 없음
+        const next = [...prev, stamp<SharedCalendar>({ id: newId('cal'), name: trimmed, members: 1, role: '소유자' as CalendarRole })];
+        persistCalendars(next);
+        return next;
+      });
+    },
+    [persistCalendars]
+  );
+
+  const renameCalendar = useCallback(
+    (id: string, newName: string) => {
+      const trimmed = newName.trim();
+      if (!trimmed) return;
+      setSharedCalendars((prev) => {
+        const target = prev.find((c) => c.id === id);
+        if (!target || target.name === trimmed) return prev;
+        const next = prev.map((c) => (c.id === id ? stamp({ ...c, name: trimmed }) : c));
+        persistCalendars(next);
+        // calendarId로 참조하므로 이벤트 재작성 불필요 — 이름은 표시 시점에 조회됨
+        return next;
+      });
+    },
+    [persistCalendars]
+  );
+
+  const deleteCalendar = useCallback(
+    (id: string) => {
+      setSharedCalendars((prev) => {
+        const target = prev.find((c) => c.id === id);
+        if (!target) return prev;
+        const next = prev.filter((c) => c.id !== id);
+        persistCalendars(next);
+        recordTombstones([
+          { id, kind: 'calendar' },
+          ...eventsRef.current.filter((ev) => ev.calendarId === id).map((ev) => ({ id: ev.id, kind: 'event' as const })),
+        ]);
+        // 스펙: 권한을 잃은 캘린더의 일정은 목록·과거 기록에서도 사라짐 → id 기준 제거
+        setEvents((evPrev) => {
+          const evNext = sortEvents(evPrev.filter((ev) => ev.calendarId !== id));
+          persistEvents(evNext);
+          return evNext;
+        });
+        return next;
+      });
+    },
+    [persistCalendars]
+  );
+
+  const addHistory = useCallback(
+    (date: string, entry: HistoryEntry) => {
+      setHistories((prev) => {
+        const next = { ...prev, [date]: [...(prev[date] ?? []), entry] };
+        persistHistories(next);
+        return next;
+      });
+    },
+    [persistHistories]
+  );
+
+  const clearHistory = useCallback(
+    (date: string) => {
+      setHistories((prev) => {
+        if (!(date in prev)) return prev;
+        const next = { ...prev };
+        delete next[date];
+        persistHistories(next);
+        return next;
+      });
+    },
+    [persistHistories]
+  );
+
   // 일정 저장·수정·삭제 후 자동 백업 — 1.5초 디바운스, fire-and-forget (네트워크 실패가 로컬 저장을 막지 않음)
   const scheduleSync = useCallback(() => {
     if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
@@ -351,39 +290,45 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }, 1500);
   }, []);
 
-  const fireToast = useCallback((kind: ToastKind) => {
+  const fireToast = useCallback((kind: ToastKind, text: string) => {
     seqRef.current += 1;
-    setToast({ kind, seq: seqRef.current });
+    setToast({ kind, text, seq: seqRef.current });
   }, []);
 
   const setDate = useCallback((d: string) => {
     setSelectedDate(d);
     setToast(null); // 날짜 변경 시 토스트 정리
-    setScopeState(null); // 날짜 변경 시 범위 선택 상태 초기화
   }, []);
-
-  const setScope = useCallback((s: RepeatScope | null) => setScopeState(s), []);
 
   const addEvent = useCallback(
     (e: Omit<Event, 'id'>) => {
-      const ev: Event = stamp({ ...e, id: `e-${Date.now()}` });
+      const ev: Event = stamp(withCountEnd({ ...e, id: newId('e') }));
       setEvents((prev) => {
         const next = sortEvents([...prev, ev]);
         persistEvents(next);
         return next;
       });
-      fireToast('saved');
+      const today = todayISO();
+      fireToast(
+        'saved',
+        e.repeat !== '없음'
+          ? `${repeatLabel(e)} 반복으로 저장했어요`
+          : e.date < today && e.date.slice(5) === today.slice(5)
+            ? '10년간의 오늘에 추가됐어요'
+            : '약속을 저장했어요'
+      );
     },
     [fireToast, persistEvents, stamp]
   );
 
   const updateEvent = useCallback(
     (id: string, patch: Partial<Omit<Event, 'id'>>, scope?: RepeatScope, occDate?: string) => {
+      const splitId = newId('e');
       setEvents((prev) => {
         const target = prev.find((ev) => ev.id === id);
         if (!target) return prev;
         // SCR-22 회차 연산: 이번만(분리)/이번 이후·전체(시리즈 수정) — lib/repeat-ops.ts
-        const op = applyUpdate(target, patch, scope, `e-${Date.now()}-one`, occDate);
+        const op = applyUpdate(target, patch, scope, splitId, occDate);
         let next = prev.map((ev) => (ev.id === id ? op.series ?? ev : ev));
         if (op.series === null) next = next.filter((ev) => ev.id !== id);
         if (op.splitSingle) next.push(stamp(op.splitSingle));
@@ -392,7 +337,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         persistEvents(next);
         return next;
       });
-      fireToast('saved');
+      fireToast('saved', '약속을 수정했어요');
     },
     [fireToast, persistEvents]
   );
@@ -417,7 +362,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         persistEvents(next);
         return next;
       });
-      fireToast('deleted');
+      fireToast('deleted', '약속을 삭제했어요');
     },
     [fireToast, persistEvents]
   );
@@ -426,56 +371,51 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setLastDeleted((deleted) => {
       if (deleted) {
         setEvents((prev) => {
-          const next = sortEvents(applyUndo(prev, deleted));
+          const next = sortEvents(applyUndo(prev, deleted).map((ev) => (ev.id === deleted.event.id ? stamp(ev) : ev)));
           persistEvents(next);
           return next;
         });
         // 복원은 묘비보다 새로운 수정 — 스탬프가 묘비를 이겨 다른 기기에서도 살아남음
         tombRef.current = tombRef.current.filter((t) => !(t.kind === 'event' && t.id === deleted.event.id));
         saveTombstones(tombRef.current);
-        setRestoredId(deleted.event.id);
-        setShowBadge(true); // SCR-18 상세 복원 배지
       }
       return null;
     });
-    fireToast('restored');
+    fireToast('restored', '약속을 되살렸어요');
   }, [fireToast, persistEvents, stamp]);
 
   const clearToast = useCallback(() => setToast(null), []);
-  const clearBadge = useCallback(() => setShowBadge(false), []);
 
-  const addRecentLocation = useCallback((loc: string) => {
-    setRecentLocations((prev) => {
-      const next = [loc, ...prev.filter((x) => x !== loc)].slice(0, 5); // 최대 5개 유지
-      if (hydratedRef.current) saveRecentLocations(next); // 하이드레이션 완료 후에만 저장
-      return next;
-    });
-  }, []);
-
-  // SCR 딥링크(jump)용 데모 일정 보장 — SCR-04 이후 상태 재현에 사용
-  const ensureDemoEvent = useCallback((): string => {
-    const exists = events.some((ev) => ev.id === DEMO_EVENT_ID);
-    if (!exists) {
-      const demo: Event = {
-        id: DEMO_EVENT_ID,
-        title: '프로젝트 최종 마감(확정)',
-        date: DEMO_DATE,
-        start: '09:00',
-        end: '10:00',
-        allDay: false,
-        timezone: 'Asia/Seoul',
-        repeat: '없음' as RepeatRule,
-        reminder: '없음',
-        calendarId: PERSONAL_CAL_ID,
-      };
+  // 다른 캘린더에서 가져온 일정 추가 — 지금 일정은 건드리지 않는다
+  const importEvents = useCallback(
+    (list: Omit<Event, 'id'>[]) => {
+      const added = list.map((e, i) => stamp<Event>(withCountEnd({ ...e, id: `${newId('g')}-${i}` })));
       setEvents((prev) => {
-        const next = sortEvents([...prev, demo]);
+        const next = sortEvents([...prev, ...added]);
         persistEvents(next);
         return next;
       });
-    }
-    return DEMO_EVENT_ID;
-  }, [events, persistEvents]);
+    },
+    [persistEvents, stamp]
+  );
+
+  // 백업 파일 가져오기 — 지금 일정은 지우지 않고 합친다. 같은 일정은 더 최근에 수정한 쪽을 남긴다.
+  const importBackup = useCallback(
+    (data: BackupData) => {
+      const r = combineBackup(snapshotRef.current, data);
+      const nextEvents = sortEvents(r.events);
+      setEvents(nextEvents);
+      persistEvents(nextEvents);
+      setSharedCalendars(r.calendars);
+      persistCalendars(r.calendars);
+      // 백업에서 되살린 항목은 삭제 기록에서도 뺀다
+      const alive = new Set([...nextEvents.map((e) => `event:${e.id}`), ...r.calendars.map((c) => `calendar:${c.id}`)]);
+      tombRef.current = tombRef.current.filter((t) => !alive.has(`${t.kind}:${t.id}`));
+      saveTombstones(tombRef.current);
+      return { added: r.added, updated: r.updated };
+    },
+    [persistEvents, persistCalendars]
+  );
 
   // 서버 복원 — 스냅샷으로 로컬 전체 교체 (sanitize 없음: 서버 데이터는 저장 시점의 검증된 값)
   const restoreSnapshot = useCallback(
@@ -499,6 +439,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   //   ① id 합집합(어느 한쪽만 있어도 유지) ② 같은 id는 updatedAt 승 ③ 동률은 기기 id 사전순
   //   ④ 삭제는 묘비로 판정 — 묘비가 수정보다 새로우면 제거(부활 방지)
   useEffect(() => {
+    if (!ready) return; // 로컬을 다 읽기 전에 병합하면 로컬 일정이 빠진다
     let alive = true;
     (async () => {
       try {
@@ -538,9 +479,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => {
       alive = false;
     };
-    // 최초 마운트 1회만 실행
+    // 로컬 로드가 끝난 뒤 1회만 실행
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [ready]);
 
   // 로컬 데이터 변경 → 자동 백업 예약 (하이드레이션·시작 pull 완료 후에만)
   useEffect(() => {
@@ -557,29 +498,35 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     selectedDate,
     toast,
     lastDeleted,
-    restoredId,
-    showBadge,
-    scope,
-    setScope,
     sharedCalendars,
     addCalendar,
     renameCalendar,
     deleteCalendar,
-    inviteMember,
-    recentLocations,
-    addRecentLocation,
     setDate,
     addEvent,
     updateEvent,
     deleteEvent,
     undoDelete,
     clearToast,
-    clearBadge,
-    ensureDemoEvent,
+    importEvents,
+    importBackup,
     restoreSnapshot,
   };
 
+  if (loadError) return <LoadError />;
+  if (!ready) return null; // 스플래시 뒤 한순간 — 빈 목록이 깜빡이거나 읽기 전에 편집되는 것을 막는다
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+}
+
+function LoadError() {
+  return (
+    <View style={{ flex: 1, justifyContent: 'center', padding: 32, backgroundColor: C.bg }}>
+      <Text style={{ fontSize: 20, fontWeight: '800', color: C.ink }}>저장된 일정을 읽지 못했어요</Text>
+      <Text style={{ fontSize: 15, color: C.sub, marginTop: 10, lineHeight: 22 }}>
+        일정은 지워지지 않고 그대로 있어요. 앱을 완전히 닫았다가 다시 열어 주세요. 계속되면 앱을 삭제하지 말고 휴대폰을 다시 시작해 보세요.
+      </Text>
+    </View>
+  );
 }
 
 export function useStore(): StoreValue {
