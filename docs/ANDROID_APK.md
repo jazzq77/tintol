@@ -17,6 +17,11 @@ cd android
 - **서명 키는 항상 같은 것을 써야 합니다.** 다른 키로 서명한 APK는 기존 앱 위에 업데이트되지 않아, 앱을 지우고 다시 설치해야 하고 그때 폰의 일정도 지워집니다. 키 파일과 비밀번호는 저장소에 올리지 않습니다.
 - 새 버전을 낼 때마다 `app.json`의 `version`과 `android.versionCode`를 올립니다.
 
+## 화면 디자인
+
+- 화면은 디자인 원본 `TinTol.html`(design_handoff_tintol_calendar)의 치수·색·문구를 그대로 따릅니다. 색은 `lib/tokens.ts`, 글꼴(Pretendard, JetBrains Mono)은 `assets/fonts`에 있습니다.
+- 음력은 `lib/lunar.ts`의 내장 표(1900~2100년)로 계산하므로 인터넷이나 기기 설정의 영향을 받지 않습니다.
+
 ## 데이터 저장
 
 - 일정은 폰 안의 앱 전용 SQLite 파일에 저장됩니다(`lib/kv.ts`). 업데이트해도 유지되고, 앱을 삭제하면 함께 지워집니다.

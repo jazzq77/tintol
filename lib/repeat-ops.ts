@@ -4,6 +4,7 @@
 //  - 이번만 삭제: 이번 회차만 exDates 추가 (시리즈는 유지)
 //  - 이번 이후 삭제: repeatUntil을 이번 회차 전날로 설정 (시리즈 종료)
 //  - 전체: 시리즈 레코드를 직접 수정/삭제
+import { lunarOf, solarOf } from './lunar';
 import { Event, RepeatScope } from './types';
 
 function pad(n: number): string {
@@ -28,10 +29,37 @@ export function spanDays(ev: Pick<Event, 'date' | 'endDate'>): number {
   return ev.endDate && ev.endDate > ev.date ? daysBetween(ev.date, ev.endDate) : 0;
 }
 
+// 달력 기준이 결과에 영향을 주는 반복인지 (매일·매주는 양력·음력이 같다)
+export function isLunar(ev: Pick<Event, 'repeat' | 'repeatCal'>): boolean {
+  return ev.repeatCal === 'lunar' && (ev.repeat === '매월' || ev.repeat === '매년');
+}
+
+// 음력 반복 회차인지 — 매년은 평달만, 30일이 없는 작은달은 그믐(29일)으로 본다
+function isLunarOccurrence(ev: Event, iso: string): boolean {
+  if (iso === ev.date) return true;
+  const base = lunarOf(ev.date);
+  const l = lunarOf(iso);
+  if (!base || !l) return false;
+  if (l.d !== base.d && !(l.last && base.d > l.d)) return false;
+  return ev.repeat === '매월' || (l.m === base.m && !l.leap);
+}
+
 // 주어진 날짜 이후의 다음 회차 (afterISO 제외). 없으면 null.
 // 매월 31일·2월 29일처럼 없는 날짜는 건너뛴다 (윤년 간격 최대 8년까지 탐색)
 export function nextOccurrence(ev: Event, afterISO: string): string | null {
   if (ev.repeat === '없음') return ev.date > afterISO ? ev.date : null;
+  if (ev.repeat === '매년' && isLunar(ev)) {
+    if (afterISO < ev.date && isOccurrenceOn(ev, ev.date)) return ev.date;
+    const base = lunarOf(ev.date);
+    const from = lunarOf(afterISO < ev.date ? ev.date : afterISO);
+    if (!base || !from) return null;
+    for (let y = from.y; y <= from.y + 8; y++) {
+      const iso = solarOf(y, base.m, base.d);
+      if (!iso) return null;
+      if (iso > afterISO && isOccurrenceOn(ev, iso)) return iso;
+    }
+    return null;
+  }
   if (ev.repeat === '매년') {
     // 해마다 한 번뿐이라 날짜를 훑지 않고 연도만 올린다
     const from = Math.max(Number(ev.date.slice(0, 4)), Number(afterISO.slice(0, 4)));
@@ -58,6 +86,7 @@ export function isOccurrenceOn(ev: Event, iso: string): boolean {
   if ((ev.exDates ?? []).includes(iso)) return false; // 이번만 삭제·분리로 제외된 회차
   if (iso < ev.date) return false; // 시작 회차 이전
   if (ev.repeatUntil && iso > ev.repeatUntil) return false; // 종료 조건 이후
+  if (isLunar(ev)) return isLunarOccurrence(ev, iso);
   const d = new Date(`${iso}T00:00:00`);
   const base = new Date(`${ev.date}T00:00:00`);
   switch (ev.repeat) {
@@ -90,6 +119,41 @@ export function occurrenceCovering(ev: Event, iso: string): string | null {
   return null;
 }
 
+// 제외된 회차까지 포함해 센 n번째 회차(0 = 첫 회차)의 날짜
+export function nthOccurrence(ev: Event, n: number): string | null {
+  const plain: Event = { ...ev, exDates: undefined, repeatUntil: undefined };
+  let iso: string | null = nextOccurrence(plain, shiftISO(ev.date, -1));
+  for (let i = 0; i < n && iso; i++) iso = nextOccurrence(plain, iso);
+  return iso;
+}
+
+// 회차 날짜가 시리즈의 몇 번째인지 (0부터)
+export function occurrenceIndex(ev: Event, iso: string): number {
+  const plain: Event = { ...ev, exDates: undefined, repeatUntil: undefined };
+  let n = 0;
+  for (let cur = nextOccurrence(plain, shiftISO(ev.date, -1)); cur && cur < iso; cur = nextOccurrence(plain, cur)) n++;
+  return n;
+}
+
+// 횟수로 끝나는 반복이면 마지막 회차 날짜를 종료일로 채운다 — 조회·알림은 repeatUntil만 보면 된다
+export function withCountEnd<T extends Event>(ev: T): T {
+  if (ev.repeat === '없음') return { ...ev, repeatCal: undefined, repeatCount: undefined, repeatUntil: undefined };
+  if (!ev.repeatCount) return ev;
+  return { ...ev, repeatUntil: nthOccurrence(ev, ev.repeatCount - 1) ?? undefined };
+}
+
+// 양력↔음력 기준을 바꿀 때 — 보고 있던 회차의 날짜(음력 또는 양력 월·일)를 첫 회차가 있던 해·달로 옮긴다
+function rebase(ev: Event, seriesStart: string, seen: string): string {
+  if (isLunar(ev)) {
+    const s = lunarOf(seriesStart);
+    const t = lunarOf(seen);
+    if (!s || !t) return seriesStart;
+    return solarOf(s.y, ev.repeat === '매년' ? t.m : s.m, t.d) ?? seriesStart;
+  }
+  const iso = ev.repeat === '매년' ? `${seriesStart.slice(0, 4)}${seen.slice(4)}` : `${seriesStart.slice(0, 7)}${seen.slice(7)}`;
+  return shiftISO(iso, 0) === iso ? iso : seriesStart;
+}
+
 export interface SeriesOpResult {
   series: Event | null; // 갱신된 시리즈 레코드 (null = 제거)
   splitSingle: Event | null; // 이번만 수정 시 새로 생성되는 단일 일정
@@ -100,7 +164,7 @@ export interface SeriesOpResult {
 // 편집 화면은 회차 날짜를 기준으로 보여주므로 patch.date도 회차 기준이다.
 export function applyUpdate(orig: Event, patch: Partial<Omit<Event, 'id'>>, scope?: RepeatScope, newId?: string, occDate?: string): SeriesOpResult {
   const none = { splitSingle: null, excludedDate: null };
-  if (orig.repeat === '없음') return { series: { ...orig, ...patch }, ...none };
+  if (orig.repeat === '없음') return { series: withCountEnd({ ...orig, ...patch }), ...none };
   const anchor = occDate ?? orig.date;
   const newDate = patch.date ?? anchor;
   const newEnd = patch.endDate ?? shiftISO(newDate, spanDays(orig));
@@ -118,6 +182,8 @@ export function applyUpdate(orig: Event, patch: Partial<Omit<Event, 'id'>>, scop
         repeat: '없음',
         weekday: undefined,
         repeatUntil: undefined,
+        repeatCal: undefined,
+        repeatCount: undefined,
         exDates: undefined,
         id: newId ?? `e-${Date.now()}-one`,
       },
@@ -127,23 +193,28 @@ export function applyUpdate(orig: Event, patch: Partial<Omit<Event, 'id'>>, scop
   const shifted = (list?: string[]) => (list && delta !== 0 ? list.map((d) => shiftISO(d, delta)) : list);
   if (scope === 'THIS_AND_AFTER' && anchor > orig.date) {
     // 지난 회차는 그대로 두고 전날로 끝낸 뒤, 이번 회차부터 새 시리즈를 시작한다
+    const sameRule = (patch.repeat ?? orig.repeat) === orig.repeat && isLunar({ ...orig, ...patch }) === isLunar(orig);
+    const count = 'repeatCount' in patch ? patch.repeatCount : orig.repeatCount;
     return {
-      series: { ...orig, repeatUntil: shiftISO(anchor, -1) },
-      splitSingle: {
+      series: { ...orig, repeatCount: undefined, repeatUntil: shiftISO(anchor, -1) },
+      splitSingle: withCountEnd({
         ...orig,
         ...patch,
         date: newDate,
         endDate: newEnd,
         exDates: shifted((orig.exDates ?? []).filter((d) => d >= anchor)),
+        repeatCount: count && sameRule ? Math.max(1, count - occurrenceIndex(orig, anchor)) : count, // 이미 지난 횟수를 뺀다
         id: newId ?? `e-${Date.now()}-after`,
-      },
+      }),
       excludedDate: null,
     };
   }
   // 전체 — 회차를 옮긴 만큼 시리즈 시작일도 옮긴다. 반복을 없애면 보고 있던 회차만 남는다.
-  const date = patch.repeat === '없음' ? newDate : shiftISO(orig.date, delta);
+  const merged = { ...orig, ...patch };
+  const date =
+    patch.repeat === '없음' ? newDate : isLunar(merged) !== isLunar(orig) ? rebase(merged, orig.date, newDate) : shiftISO(orig.date, delta);
   return {
-    series: { ...orig, ...patch, date, endDate: shiftISO(date, daysBetween(newDate, newEnd)), exDates: shifted(orig.exDates) },
+    series: withCountEnd({ ...merged, date, endDate: shiftISO(date, daysBetween(newDate, newEnd)), exDates: shifted(orig.exDates) }),
     ...none,
   };
 }
@@ -156,7 +227,7 @@ export function applyDelete(orig: Event, scope?: RepeatScope, occDate?: string):
   const anchor = occDate ?? orig.date;
   if (scope === 'THIS_AND_AFTER') {
     // 앵커 회차 전날로 시리즈 종료 → 이번 회차부터 모든 회차 삭제
-    return { series: { ...orig, repeatUntil: shiftISO(anchor, -1) }, splitSingle: null, excludedDate: null };
+    return { series: { ...orig, repeatCount: undefined, repeatUntil: shiftISO(anchor, -1) }, splitSingle: null, excludedDate: null };
   }
   // THIS_ONLY: 앵커 회차만 제외
   return { series: orig, splitSingle: null, excludedDate: anchor };

@@ -1,5 +1,4 @@
-// 시나리오 8 전용 확인 스크립트 — '사라진 캘 일정' 상세의 '서울 시간' 라벨 검증
-// (detail-tz-verify 런에서 PASS 확인한 것과 동일 로직, 재실행 가능하도록 파일화)
+// 기기 시간대와 무관하게 저장된 시각(16:00–17:00)이 그대로 보이는지 검증 — 뉴욕·서울 기기
 // 실행: npm run verify:detail-tz   (앞의 verify-scenarios.mjs와 같은 전제조건)
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
@@ -63,10 +62,10 @@ async function run(browserTZLabel, browserTZ) {
   const ac = JSON.parse(afterClick);
 
   const detailCheck = await page.evaluate(`(() => {
-    const text = document.body.innerText;
+    const times = [...document.querySelectorAll('[aria-label]')].map(e => e.getAttribute('aria-label')).filter(l => /^(시작|종료) 시간/.test(l));
     return JSON.stringify({
-      hasSeoulTime: text.includes('서울 시간'),
-      timeLines: text.split('\\n').filter(l => l.includes('시간') || /\\d{2}:\\d{2}–\\d{2}:\\d{2}/.test(l)),
+      timeKept: times.includes('시작 시간 오후 04:00') && times.includes('종료 시간 오후 05:00'),
+      timeLines: times,
     });
   })();`);
   const dc = JSON.parse(detailCheck);
@@ -76,23 +75,23 @@ async function run(browserTZLabel, browserTZ) {
   console.log(`===RUN[${browserTZLabel}] browserTZ=${tzInfo}===`);
   console.log('CLICK_RESULT:', clickResult);
   console.log('URL:', ac.url);
-  console.log('HAS_서울_시간:', dc.hasSeoulTime);
+  console.log('TIME_KEPT:', dc.timeKept);
   console.log('TIME_LINES:', JSON.stringify(dc.timeLines));
   console.log('PAGE_ERRORS:', errors.length ? errors.join(' || ') : '(none)');
   console.log('--- FULL DETAIL TEXT (verbatim) ---');
   console.log(ac.text);
   await browser.close();
-  return { hasSeoulTime: dc.hasSeoulTime, reached: /detail/.test(ac.url) };
+  return { timeKept: dc.timeKept, reached: /edit/.test(ac.url) };
 }
 
 (async () => {
   const r1 = await run('newyork', 'America/New_York'); // 브라우저 TZ 뉴욕
   const r2 = await run('seoul', 'Asia/Seoul');          // 브라우저 TZ 서울
-  const ok = r1.reached && r2.reached && r1.hasSeoulTime && r2.hasSeoulTime;
+  const ok = r1.reached && r2.reached && r1.timeKept && r2.timeKept;
   console.log('===VERDICT===');
   console.log('reached_detail:', r1.reached && r2.reached);
-  console.log('seoul_time_label_shown (NY browser):', r1.hasSeoulTime);
-  console.log('seoul_time_label_shown (Seoul browser):', r2.hasSeoulTime);
+  console.log('time_kept (NY browser):', r1.timeKept);
+  console.log('time_kept (Seoul browser):', r2.timeKept);
   console.log(ok ? 'ALL_PASS' : 'HAS_FAIL');
   process.exit(ok ? 0 : 1);
 })();

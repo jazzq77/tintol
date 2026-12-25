@@ -1,6 +1,7 @@
 // 내 캘린더 관리 — 일정을 나눠 담는 캘린더(가족·회사 등)를 만들고, 이름을 바꾸고, 삭제 (설정에서 진입)
 import React, { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '@/components/text';
 import { useRouter } from 'expo-router';
 import { BackHeader, HomeBar, SheetModal, StatusBar } from '@/components/components';
 import { PERSONAL_CAL_ID, calendarColor } from '@/lib/calendars';
@@ -73,7 +74,7 @@ export default function CalendarsScreen() {
             <View style={s.btnRow}>
               {sheet.target ? (
                 <Pressable style={[s.btn, s.btnDel]} onPress={remove}>
-                  <Text style={[s.btnTxt, { color: C.delText }]}>삭제</Text>
+                  <Text style={[s.btnTxt, { color: C.danger }]}>삭제</Text>
                 </Pressable>
               ) : (
                 <Pressable style={[s.btn, s.btnGhost]} onPress={close}>
@@ -118,22 +119,22 @@ function Row({ name, color, meta, onPress }: { name: string; color: string; meta
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   scroll: { paddingHorizontal: 20, paddingBottom: 24 },
-  title: { fontSize: 32, fontWeight: '800', color: C.ink, marginTop: 14 },
+  title: { fontSize: 32, fontWeight: '700', color: C.ink, marginTop: 14 },
   note: { fontSize: 13, color: C.sub, marginTop: 6, marginBottom: 6 },
-  card: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.fieldBg, borderRadius: 12, padding: 14, marginTop: 10 },
+  card: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.memo, borderRadius: 12, padding: 14, marginTop: 10 },
   dot: { width: 14, height: 14, borderRadius: 7 },
-  cardName: { fontSize: 16, fontWeight: '800', color: C.ink },
+  cardName: { fontSize: 16, fontWeight: '700', color: C.ink },
   cardMeta: { fontSize: 13, color: C.sub, marginTop: 3 },
-  edit: { fontSize: 14, fontWeight: '700', color: C.navy },
-  addBtn: { height: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.navy, marginTop: 18 },
-  addTxt: { color: C.white, fontSize: 16, fontWeight: '800' },
-  sheetTitle: { fontSize: 20, fontWeight: '800', color: C.ink, marginTop: 4 },
+  edit: { fontSize: 14, fontWeight: '700', color: C.ink },
+  addBtn: { height: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.ink, marginTop: 18 },
+  addTxt: { color: C.white, fontSize: 16, fontWeight: '700' },
+  sheetTitle: { fontSize: 20, fontWeight: '700', color: C.ink, marginTop: 4 },
   input: {
     height: 48,
     borderRadius: 9,
-    backgroundColor: C.fieldBg,
+    backgroundColor: C.memo,
     borderWidth: 1.5,
-    borderColor: C.navy,
+    borderColor: C.ink,
     paddingHorizontal: 12,
     marginTop: 12,
     fontSize: 16,
@@ -141,8 +142,8 @@ const s = StyleSheet.create({
   },
   btnRow: { flexDirection: 'row', gap: 10, marginTop: 18 },
   btn: { flex: 1, height: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  btnGhost: { backgroundColor: C.white, borderWidth: 1.5, borderColor: C.divider },
-  btnDel: { backgroundColor: C.delBg, borderWidth: 1.5, borderColor: C.delBorder },
-  btnPrimary: { backgroundColor: C.navy },
-  btnTxt: { fontSize: 16, fontWeight: '800' },
+  btnGhost: { backgroundColor: C.white, borderWidth: 1.5, borderColor: C.line },
+  btnDel: { backgroundColor: C.dangerSoft, borderWidth: 1.5, borderColor: C.line },
+  btnPrimary: { backgroundColor: C.ink },
+  btnTxt: { fontSize: 16, fontWeight: '700' },
 });

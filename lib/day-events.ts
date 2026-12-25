@@ -33,13 +33,13 @@ export interface YearDay {
 
 export const DECADE = 10;
 
-// 같은 월·일을 해마다 모은다. dir=-1: 1~10년 전, dir=1: 1~10년 후
-export function sameDayAcrossYears(events: Event[], iso: string, dir: -1 | 1): YearDay[] {
+// 올해부터 9년 전까지, 해마다 같은 월·일의 일정 (최근 해가 먼저)
+export function decadeOf(events: Event[], iso: string): YearDay[] {
   const [y, m, d] = iso.split('-').map(Number);
   return Array.from({ length: DECADE }, (_, i) => {
-    const year = y + dir * (i + 1);
+    const year = y - i;
     const exists = new Date(year, m, 0).getDate() >= d;
     const day = exists ? `${year}-${pad2(m)}-${pad2(d)}` : null;
-    return { year, iso: day, label: `${i + 1}년 ${dir < 0 ? '전' : '후'}`, events: day ? eventsOn(events, day) : [] };
+    return { year, iso: day, label: i === 0 ? '올해' : `${i}년 전`, events: day ? eventsOn(events, day) : [] };
   });
 }

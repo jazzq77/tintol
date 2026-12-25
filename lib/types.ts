@@ -37,6 +37,9 @@ export interface Event {
   endDate?: string; // 종료 날짜 (다일 일정, 기본=date)
   weekday?: number; // repeat='매주'일 때 요일 (0=일 … 6=토)
   repeatUntil?: string; // 반복 종료 조건 (YYYY-MM-DD, 없으면 종료 없음)
+  repeatCal?: 'solar' | 'lunar'; // 매월·매년 반복의 달력 기준 (없으면 양력)
+  repeatCount?: number; // 횟수로 끝나는 반복의 전체 횟수 — 실제 종료일은 repeatUntil에 함께 저장
+  color?: number; // 색상 번호 0~3 (없으면 캘린더에서 정함)
   exDates?: string[]; // 반복 시리즈에서 제외된 회차 날짜 (SCR-22 '이번만' 삭제·분리 — iCalendar EXDATE 방식)
   updatedAt?: number; // 마지막 변경 시각(ms) — 기기 간 병합 시 항목별 신규 승부 기준
   updatedBy?: string; // 마지막 변경 기기 id — 타임스탬프 동률 시 결정적 tiebreak
@@ -59,10 +62,6 @@ export interface HistoryEntry {
 }
 
 export type ToastKind = 'saved' | 'deleted' | 'restored';
-
-export interface ToastState {
-  kind: ToastKind;
-}
 
 export interface LastDeleted {
   event: Event;

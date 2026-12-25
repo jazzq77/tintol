@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 process.env.TZ = 'Asia/Seoul';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'tintol-data-'));
-const c = spawnSync('npx', ['tsc', 'lib/day-events.ts', 'lib/alarm-plan.ts', 'lib/backup-format.ts', '--rootDir', '.', '--outDir', tmp,
+const c = spawnSync('npx', ['tsc', 'lib/day-events.ts', 'lib/form-values.ts', 'lib/time-blocks.ts', 'lib/alarm-plan.ts', 'lib/backup-format.ts', '--rootDir', '.', '--outDir', tmp,
   '--module', 'commonjs', '--moduleResolution', 'bundler', '--target', 'es2022', '--esModuleInterop', '--skipLibCheck', '--ignoreConfig'], { cwd: ROOT, encoding: 'utf8' });
 if (c.status !== 0) { console.error('컴파일 실패:', c.stdout || c.stderr); process.exit(1); }
 symlinkSync(join(ROOT, 'node_modules'), join(tmp, 'node_modules'));
@@ -24,8 +24,11 @@ const load = Module._load;
 Module._load = function (id, ...rest) { return id === 'expo-sqlite/kv-store' ? { __esModule: true, default: kvStub } : load.call(this, id, ...rest); };
 const require = createRequire(import.meta.url);
 const lib = (n) => require(join(tmp, 'lib', n));
-const { applyUpdate, applyDelete, applyUndo, nextOccurrence } = lib('repeat-ops.js');
-const { eventsOn, sameDayAcrossYears } = lib('day-events.js');
+const { applyUpdate, applyDelete, applyUndo, nextOccurrence, nthOccurrence, withCountEnd, isOccurrenceOn } = lib('repeat-ops.js');
+const { eventsOn, decadeOf } = lib('day-events.js');
+const { lunarOf, solarOf, lunarTag, lunarFull } = lib('lunar.js');
+const { layoutBlocks, layoutBars } = lib('time-blocks.js');
+const { applyPatch, defaultFormValues, eventToFormValues, formToEventFields, formDiffs } = lib('form-values.js');
 const { planAlarms } = lib('alarm-plan.js');
 const { serializeBackup, parseBackup, combineBackup } = lib('backup-format.js');
 const { loadEvents, saveEvents } = lib('event-storage.js');
@@ -44,11 +47,53 @@ t('자정을 넘는 반복 회차는 다음 날에도 보이고 시작일을 가
 
 // 10년 모아보기
 const years = Array.from({ length: 12 }, (_, i) => ev({ id: `y${2026 - i}`, date: `${2026 - i}-12-24` }));
-const past = sameDayAcrossYears(years, '2026-12-24', -1);
-t('지난 10년 = 2025~2016 각 1건', past.length === 10 && past.every((r, i) => r.year === 2025 - i && ids(r.events) === `y${2025 - i}`));
+const ten = decadeOf(years, '2026-12-24');
+t('10년 = 올해 2026부터 2017까지 각 1건', ten.length === 10 && ten.every((r, i) => r.year === 2026 - i && ids(r.events) === `y${2026 - i}`) && ten[0].label === '올해' && ten[9].label === '9년 전');
 const birthday = ev({ id: 'b', date: '2018-12-24', repeat: '매년' });
-t('매년 반복은 시작한 해부터 매년 보임', sameDayAcrossYears([birthday], '2026-12-24', -1).filter((r) => r.events.length).length === 8 && sameDayAcrossYears([birthday], '2026-12-24', 1).every((r) => r.events.length === 1));
-t('2월 29일: 없는 해는 null', sameDayAcrossYears([], '2028-02-29', -1).filter((r) => r.iso).map((r) => r.year).join() === '2024,2020');
+t('매년 반복은 시작한 해부터 매년 보임', decadeOf([birthday], '2026-12-24').filter((r) => r.events.length).length === 9);
+t('2월 29일: 없는 해는 null', decadeOf([], '2028-02-29').filter((r) => r.iso).map((r) => r.year).join() === '2028,2024,2020');
+
+// 음력 — 실제 설날·추석 날짜와 대조
+const seollal = { 2017: '01-28', 2020: '01-25', 2023: '01-22', 2024: '02-10', 2025: '01-29', 2026: '02-17', 2027: '02-07', 2028: '01-27' };
+const chuseok = { 2017: '10-04', 2020: '10-01', 2023: '09-29', 2024: '09-17', 2025: '10-06', 2026: '09-25', 2027: '09-15' };
+t('설날·추석 날짜', Object.entries(seollal).every(([y, d]) => solarOf(+y, 1, 1) === `${y}-${d}`) && Object.entries(chuseok).every(([y, d]) => solarOf(+y, 8, 15) === `${y}-${d}`));
+t('윤달 표시 (2025년 윤6월)', lunarTag('2025-07-25') === '윤6.1' && lunarFull('2025-07-26') === '음력 윤6월 2일');
+t('디자인 원본과 같은 표시', lunarTag('2026-12-09') === '11.1' && lunarTag('2026-12-18') === '11.10' && lunarTag('2026-12-28') === '11.20' && lunarTag('2026-12-23') === '' && lunarFull('2026-12-23') === '음력 11월 15일');
+t('음력→양력→음력 왕복 (1900~2100)', Array.from({ length: 200 }, (_, i) => 1900 + i).every((y) => [1, 5, 12].every((m) => { const l = lunarOf(solarOf(y, m, 15)); return l.y === y && l.m === m && l.d === 15; })));
+const jesa = ev({ id: 'j', date: '2019-12-23', repeat: '매년', repeatCal: 'lunar' });
+const jd = lunarOf('2019-12-23');
+let cur = jesa.date; const seen = [];
+while (seen.length < 8 && (cur = nextOccurrence(jesa, cur))) seen.push(cur);
+t('음력 매년 반복: 해마다 한 번, 같은 음력 날짜', seen.length === 8 && seen.every((d, i) => { const l = lunarOf(d); return l.y === jd.y + i + 1 && l.m === jd.m && l.d === jd.d && !l.leap && ids(eventsOn([jesa], d)) === 'j'; }));
+const eom = ev({ date: solarOf(2026, 12, 30) ?? '', repeat: '매년', repeatCal: 'lunar' });
+t('음력 30일이 없는 해에는 그믐(29일)에', [1, 2, 3, 4, 5, 6].every((n) => { const l = lunarOf(nthOccurrence({ ...eom, date: '2025-02-27', }, n) ?? '2000-01-01'); return l.last || l.d === lunarOf('2025-02-27').d; }));
+const monthly = ev({ date: '2026-12-23', repeat: '매월', repeatCal: 'lunar' });
+t('음력 매월 반복: 달마다 음력 15일', [1, 2, 3, 4].every((n) => lunarOf(nthOccurrence(monthly, n)).d === 15) && nthOccurrence(monthly, 1) === '2027-01-22');
+t('음력 반복 알림도 음력 날짜에', planAlarms([{ ...monthly, reminder: '정시' }], new Date('2026-12-24T00:00:00+09:00').getTime(), '2026-12-24')[0].at === new Date('2027-01-22T10:00+09:00').getTime());
+const toLunar = applyUpdate(ev({ date: '2020-12-23', repeat: '매년' }), { date: '2026-12-23', endDate: '2026-12-23', repeatCal: 'lunar' }, 'ALL', undefined, '2026-12-23').series;
+t('양력→음력으로 바꾸면 보고 있던 음력 날짜 기준', toLunar.date === solarOf(2020, 11, 15) && isOccurrenceOn(toLunar, '2026-12-23'));
+
+// 횟수로 끝나는 반복
+const c3 = withCountEnd(ev({ id: 'c', date: '2026-12-24', repeat: '매주', repeatCount: 5 }));
+t('매주 5회: 마지막은 4주 뒤', c3.repeatUntil === '2027-01-21' && nextOccurrence(c3, '2027-01-21') === null);
+const cs = applyUpdate(c3, { ...formToEventFields(eventToFormValues(c3, [], '2027-01-07')), title: '바꿈' }, 'THIS_AND_AFTER', 'c2', '2027-01-07');
+t('횟수 반복을 중간부터 바꿔도 전체 횟수 유지', cs.series.repeatUntil === '2027-01-06' && cs.splitSingle.repeatCount === 3 && cs.splitSingle.repeatUntil === '2027-01-21');
+t('횟수 반복 전체 수정은 끝나는 날도 다시 계산', applyUpdate(c3, { date: '2026-12-24', repeatCount: 2 }, 'ALL', undefined, '2026-12-24').series.repeatUntil === '2026-12-31');
+
+// 시간표 배치
+const at2 = (id, start, end, o = {}) => ev({ id, date: '2026-12-23', start, end, ...o });
+const bl = layoutBlocks(eventsOn([at2('a', '09:00', '10:00'), at2('b', '09:30', '11:00'), at2('c', '10:00', '10:30'), at2('d', '11:00', '12:00')], '2026-12-23'));
+t('겹치는 약속만 나란히', bl.map((b) => `${b.item.event.id}${b.col}/${b.cols}`).join() === 'a0/2,b1/2,c0/2,d0/1');
+const wk = ['20', '21', '22', '23', '24', '25', '26'].map((d) => `2026-12-${d}`);
+const bars = layoutBars([at2('s', '09:00', '10:00', { date: '2026-12-18', endDate: '2026-12-21' }), at2('w', '09:00', '10:00', { date: '2026-12-24', endDate: '2026-12-29', allDay: true })], wk);
+t('여러 날 일정은 주 안에서 이어진 막대', bars.map((b) => `${b.item.event.id}${b.from}-${b.to}`).join() === 's0-1,w4-6');
+
+// 약속 창
+const fv = defaultFormValues('2026-12-23');
+t('시작을 옮기면 종료도 같은 길이로', (() => { const x = applyPatch(fv, { start: '23:30' }); return x.end === '00:30' && x.endDate === '2026-12-24'; })());
+t('종료가 시작보다 빠르면 보정', applyPatch(fv, { end: '18:00' }).end === '19:30');
+const full = ev({ date: '2026-12-23', endDate: '2026-12-23', repeat: '매년', repeatCal: 'lunar', repeatCount: 7, reminder: '30분 전, 1시간 전', color: 2, location: '본가', memo: '메모' });
+t('저장→수정 창→저장 왕복에서 바뀌는 것 없음', formDiffs(eventToFormValues(full, []), full, []).length === 0 && (() => { const o = formToEventFields(eventToFormValues(full, [])); return Object.keys(o).every((k) => o[k] === undefined || o[k] === full[k]); })());
 
 // 반복 규칙
 t('매월 31일은 31일이 있는 달만', nextOccurrence(ev({ date: '2027-01-31', repeat: '매월' }), '2027-01-31') === '2027-03-31');
@@ -93,9 +138,9 @@ t('손상된 데이터는 비우기 전에 따로 보관', (await loadEvents([])
 
 // 백업 파일
 const cal = { id: 'cal-1', name: '가족', members: 1, role: '소유자' };
-const file = serializeBackup({ events: [ev({ id: 'a', calendarId: 'cal-1', updatedAt: 5, memo: '줄\n바꿈' }), ev({ id: 'b', updatedAt: 5 })], calendars: [cal] }, 'now');
+const file = serializeBackup({ events: [ev({ id: 'a', calendarId: 'cal-1', updatedAt: 5, memo: '줄\n바꿈' }), ev({ id: 'b', updatedAt: 5, repeat: '매년', repeatCal: 'lunar', repeatCount: 7, color: 3 })], calendars: [cal] }, 'now');
 const restored = parseBackup(file);
-t('백업 왕복: 내용·캘린더 보존', restored.events[0].memo === '줄\n바꿈' && restored.events[0].calendarId === 'cal-1' && restored.calendars[0].name === '가족');
+t('백업 왕복: 내용·캘린더 보존', restored.events[0].memo === '줄\n바꿈' && restored.events[0].calendarId === 'cal-1' && restored.events[1].repeatCal === 'lunar' && restored.events[1].repeatCount === 7 && restored.events[1].color === 3 && restored.calendars[0].name === '가족');
 const merged = combineBackup({ events: [ev({ id: 'b', title: '최근 수정', updatedAt: 9 }), ev({ id: 'c' })], calendars: [] }, restored);
 t('가져오기: 기존 일정 유지·없는 일정 추가·최신 쪽 유지', merged.events.length === 3 && merged.added === 1 && merged.updated === 0 && merged.events.find((e) => e.id === 'b').title === '최근 수정');
 const throws = (x) => { try { parseBackup(x); return false; } catch { return true; } };

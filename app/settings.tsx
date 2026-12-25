@@ -1,9 +1,10 @@
-// 설정 탭 — 백업 파일 내보내기/가져오기, 내 캘린더. 서버를 연결한 빌드에서는 계정·서버 백업도 표시
+// 설정 — 백업 파일 내보내기/가져오기, 내 캘린더. 서버를 연결한 빌드에서는 계정·서버 백업도 표시
 // 백엔드: 개발용 동기화 서버 server/index.mjs (EXPO_PUBLIC_API_URL로 주소 지정)
 // 데이터 모델은 offline-first 유지 — 백업/복원은 수동 트리거
 import React, { useEffect, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { HomeBar, StatusBar, TabBar } from '@/components/components';
+import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '@/components/text';
+import { BackHeader, HomeBar, StatusBar } from '@/components/components';
 import { useStore } from '@/lib/store';
 import { C } from '@/lib/tokens';
 import { HAS_SERVER, clearAuth, deleteAccount, getAuth, login, pullAll, pushAll, saveAuth, signup } from '@/lib/api';
@@ -123,6 +124,7 @@ export default function SettingsScreen() {
   return (
     <View style={s.root}>
       <StatusBar />
+      <BackHeader label="달력" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={s.scroll}>
         <Text style={s.title}>설정</Text>
 
@@ -215,9 +217,14 @@ export default function SettingsScreen() {
             )}
           </>
         )}
-        <Text style={s.version}>틴톨 {Constants.expoConfig?.version}</Text>
+        <Text style={s.version}>
+          TinTol(
+          <Text style={[s.version, s.site]} onPress={() => Linking.openURL('https://www.ErnoAI.com')}>
+            www.ErnoAI.com
+          </Text>
+          ) {Constants.expoConfig?.version}
+        </Text>
       </ScrollView>
-      <TabBar active="settings" />
       <HomeBar />
     </View>
   );
@@ -226,23 +233,23 @@ export default function SettingsScreen() {
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   scroll: { paddingBottom: 24 },
-  title: { fontSize: 32, fontWeight: '800', color: C.ink, paddingHorizontal: 20, paddingTop: 14 },
-  section: { fontSize: 22, fontWeight: '800', color: C.ink, paddingHorizontal: 20, marginTop: 24, marginBottom: 8 },
+  title: { fontSize: 30, fontWeight: '700', letterSpacing: -0.9, color: C.ink, paddingHorizontal: 22, paddingTop: 4 },
+  section: { fontSize: 22, fontWeight: '700', color: C.ink, paddingHorizontal: 20, marginTop: 24, marginBottom: 8 },
   card: {
-    backgroundColor: C.fieldBg,
+    backgroundColor: C.memo,
     borderRadius: 12,
     padding: 14,
     marginHorizontal: 20,
     marginTop: 16,
   },
-  cardName: { fontSize: 16, fontWeight: '800', color: C.ink },
+  cardName: { fontSize: 16, fontWeight: '700', color: C.ink },
   cardMeta: { fontSize: 13, color: C.sub, marginTop: 4, lineHeight: 19 },
   input: {
     height: 46,
     borderRadius: 9,
-    backgroundColor: C.fieldBg,
+    backgroundColor: C.memo,
     borderWidth: 1.5,
-    borderColor: C.navy,
+    borderColor: C.ink,
     paddingHorizontal: 12,
     marginHorizontal: 20,
     marginTop: 10,
@@ -252,33 +259,32 @@ const s = StyleSheet.create({
   btnCol: { gap: 10, paddingHorizontal: 20, marginTop: 16 },
   primaryBtn: {
     height: 52,
-    borderRadius: 12,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: C.navy,
+    backgroundColor: C.ink,
   },
-  primaryTxt: { color: C.white, fontSize: 16, fontWeight: '800' },
+  primaryTxt: { color: C.white, fontSize: 16, fontWeight: '700' },
   ghostBtn: {
     height: 52,
-    borderRadius: 12,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: C.white,
-    borderWidth: 1.5,
-    borderColor: C.divider,
+    backgroundColor: C.soft,
   },
-  ghostTxt: { color: C.sub, fontSize: 16, fontWeight: '800' },
+  ghostTxt: { color: C.sub, fontSize: 16, fontWeight: '700' },
   dangerBtn: {
     height: 52,
-    borderRadius: 12,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: C.delBg,
+    backgroundColor: C.dangerSoft,
     borderWidth: 1.5,
-    borderColor: C.delBorder,
+    borderColor: C.line,
   },
-  dangerTxt: { color: C.delText, fontSize: 16, fontWeight: '800' },
+  dangerTxt: { color: C.danger, fontSize: 16, fontWeight: '700' },
   version: { fontSize: 12, color: C.sub, textAlign: 'center', marginTop: 28 },
+  site: { textDecorationLine: 'underline' },
   note: { fontSize: 12, color: C.sub, marginTop: 4 },
-  link: { fontSize: 14, fontWeight: '700', color: C.navy, textAlign: 'center', marginTop: 8 },
+  link: { fontSize: 14, fontWeight: '700', color: C.ink, textAlign: 'center', marginTop: 8 },
 });

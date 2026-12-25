@@ -1,11 +1,12 @@
 // 틴톨 상태 레이어 — 기기 저장소 + React Context (스펙 §5 데이터 모델)
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Text, View } from 'react-native';
+import { Alert, AppState, View } from 'react-native';
+import { Text } from '@/components/text';
 import { C } from './tokens';
-import { applyUpdate, applyDelete, applyUndo } from './repeat-ops';
+import { applyUpdate, applyDelete, applyUndo, withCountEnd } from './repeat-ops';
+import { repeatLabel } from './repeat';
 import { todayISO } from './date';
 import { Event, HistoryEntry, LastDeletedInfo, RepeatScope, SharedCalendar, ToastKind, CalendarRole } from './types';
-import { loadRecentLocations, saveRecentLocations } from './recent-locations';
 import { loadEvents, saveEvents } from './event-storage';
 import { loadHistories, saveHistories } from './history-storage';
 import { loadSharedCalendars, saveSharedCalendars } from './calendar-storage';
@@ -19,6 +20,7 @@ import { BackupData, combineBackup } from './backup-format';
 
 interface ToastInfo {
   kind: ToastKind;
+  text: string;
   seq: number;
 }
 
@@ -30,21 +32,16 @@ interface StoreValue {
   selectedDate: string;
   toast: ToastInfo | null;
   lastDeleted: LastDeletedInfo | null;
-  restoredId: string | null;
-  showBadge: boolean;
   sharedCalendars: SharedCalendar[];
   addCalendar(name: string): void;
   renameCalendar(id: string, newName: string): void;
   deleteCalendar(id: string): void;
-  recentLocations: string[];
-  addRecentLocation(loc: string): void;
   setDate(d: string): void;
   addEvent(e: Omit<Event, 'id'>): void;
   updateEvent(id: string, patch: Partial<Omit<Event, 'id'>>, scope?: RepeatScope, occDate?: string): void;
   deleteEvent(id: string, scope?: RepeatScope, occDate?: string): void;
   undoDelete(): void;
   clearToast(): void;
-  clearBadge(): void;
   importBackup(data: BackupData): { added: number; updated: number };
   restoreSnapshot(snap: { events: Event[]; calendars: SharedCalendar[]; histories: Record<string, HistoryEntry[]> }): void;
 }
@@ -76,21 +73,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [selectedDate, setSelectedDate] = useState(todayISO);
   const [toast, setToast] = useState<ToastInfo | null>(null);
   const [lastDeleted, setLastDeleted] = useState<LastDeletedInfo | null>(null);
-  const [restoredId, setRestoredId] = useState<string | null>(null);
-  const [recentLocations, setRecentLocations] = useState<string[]>([]);
   const [ready, setReady] = useState(false); // 저장된 데이터를 다 읽은 뒤에만 화면을 연다
   const [loadError, setLoadError] = useState(false);
   // AsyncStorage 하이드레이션: 마운트 후 저장된 목록 로드, 완료 전까지 저장 금지(초기 상태 덮어쓰기 방지)
-  const hydratedRef = useRef(false); // 장소 목록용
   const eventsHydratedRef = useRef(false); // 이벤트 목록용
   const histHydratedRef = useRef(false); // 과거 기록용
   useEffect(() => {
     let alive = true;
-    loadRecentLocations().then((saved) => {
-      if (!alive) return;
-      hydratedRef.current = true;
-      if (saved.length > 0) setRecentLocations(saved);
-    });
     // 캘린더를 먼저 확정한 뒤 이벤트를 로드한다 (구형 데이터의 calendarId 마이그레이션에 필요)
     (async () => {
       try {
@@ -154,7 +143,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (eventsHydratedRef.current) saveEvents(next).catch(warnSaveFailed);
   }, []);
   const [sharedCalendars, setSharedCalendars] = useState<SharedCalendar[]>([]);
-  const [showBadge, setShowBadge] = useState(false);
   const calHydratedRef = useRef(false); // 공유 캘린더용
   const seqRef = useRef(0);
 
@@ -301,9 +289,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }, 1500);
   }, []);
 
-  const fireToast = useCallback((kind: ToastKind) => {
+  const fireToast = useCallback((kind: ToastKind, text: string) => {
     seqRef.current += 1;
-    setToast({ kind, seq: seqRef.current });
+    setToast({ kind, text, seq: seqRef.current });
   }, []);
 
   const setDate = useCallback((d: string) => {
@@ -313,13 +301,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const addEvent = useCallback(
     (e: Omit<Event, 'id'>) => {
-      const ev: Event = stamp({ ...e, id: newId('e') });
+      const ev: Event = stamp(withCountEnd({ ...e, id: newId('e') }));
       setEvents((prev) => {
         const next = sortEvents([...prev, ev]);
         persistEvents(next);
         return next;
       });
-      fireToast('saved');
+      const today = todayISO();
+      fireToast(
+        'saved',
+        e.repeat !== '없음'
+          ? `${repeatLabel(e)} 반복으로 저장했어요`
+          : e.date < today && e.date.slice(5) === today.slice(5)
+            ? '10년간의 오늘에 추가됐어요'
+            : '약속을 저장했어요'
+      );
     },
     [fireToast, persistEvents, stamp]
   );
@@ -340,7 +336,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         persistEvents(next);
         return next;
       });
-      fireToast('saved');
+      fireToast('saved', '약속을 수정했어요');
     },
     [fireToast, persistEvents]
   );
@@ -365,7 +361,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         persistEvents(next);
         return next;
       });
-      fireToast('deleted');
+      fireToast('deleted', '약속을 삭제했어요');
     },
     [fireToast, persistEvents]
   );
@@ -381,24 +377,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         // 복원은 묘비보다 새로운 수정 — 스탬프가 묘비를 이겨 다른 기기에서도 살아남음
         tombRef.current = tombRef.current.filter((t) => !(t.kind === 'event' && t.id === deleted.event.id));
         saveTombstones(tombRef.current);
-        setRestoredId(deleted.event.id);
-        setShowBadge(true); // SCR-18 상세 복원 배지
       }
       return null;
     });
-    fireToast('restored');
+    fireToast('restored', '약속을 되살렸어요');
   }, [fireToast, persistEvents, stamp]);
 
   const clearToast = useCallback(() => setToast(null), []);
-  const clearBadge = useCallback(() => setShowBadge(false), []);
-
-  const addRecentLocation = useCallback((loc: string) => {
-    setRecentLocations((prev) => {
-      const next = [loc, ...prev.filter((x) => x !== loc)].slice(0, 5); // 최대 5개 유지
-      if (hydratedRef.current) saveRecentLocations(next); // 하이드레이션 완료 후에만 저장
-      return next;
-    });
-  }, []);
 
   // 백업 파일 가져오기 — 지금 일정은 지우지 않고 합친다. 같은 일정은 더 최근에 수정한 쪽을 남긴다.
   const importBackup = useCallback(
@@ -499,21 +484,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     selectedDate,
     toast,
     lastDeleted,
-    restoredId,
-    showBadge,
     sharedCalendars,
     addCalendar,
     renameCalendar,
     deleteCalendar,
-    recentLocations,
-    addRecentLocation,
     setDate,
     addEvent,
     updateEvent,
     deleteEvent,
     undoDelete,
     clearToast,
-    clearBadge,
     importBackup,
     restoreSnapshot,
   };
