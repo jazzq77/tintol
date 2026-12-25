@@ -9,3 +9,4 @@ secrets/
 /ios/
 /actionlint
 tintol-web-8082.zip
+modules/*/android/build/

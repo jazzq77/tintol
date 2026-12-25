@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.tintol.devicecalendar" >
-
-    <uses-sdk android:minSdkVersion="24" />
-    <!-- 구글 일정 가져오기 — 읽기만 한다 (쓰기 권한 없음) -->
-    <uses-permission android:name="android.permission.READ_CALENDAR" />
-
-</manifest>
