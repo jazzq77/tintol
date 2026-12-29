@@ -7,7 +7,7 @@ import { DayEvent, eventsOn } from '@/lib/day-events';
 import { lunarFull, lunarTag } from '@/lib/lunar';
 import { useStore } from '@/lib/store';
 import { Block, duration, firstHour, isStrip, layoutBars, layoutBlocks, toMin } from '@/lib/time-blocks';
-import { C, EVENT_COLORS, EVENT_SOFT } from '@/lib/tokens';
+import { C, EVENT_COLORS, EVENT_SOFT, WEEKEND_COLOR } from '@/lib/tokens';
 import { Event } from '@/lib/types';
 import { Text, keepWords } from './text';
 
@@ -43,7 +43,7 @@ export function MonthView({ events, today, selected, onSelect, year, month }: Vi
     <View style={s.grid}>
       <View style={s.row}>
         {WEEKDAYS.map((w, i) => (
-          <Text key={w} style={[s.dow, i === 0 && s.sun]}>
+          <Text key={w} style={[s.dow, WEEKEND_COLOR[i]]}>
             {w}
           </Text>
         ))}
@@ -62,7 +62,7 @@ export function MonthView({ events, today, selected, onSelect, year, month }: Vi
                   accessibilityLabel={`${dayLabel(iso)} 약속 ${list.length}개`}
                 >
                   <View style={[s.num, isToday && s.numToday]}>
-                    <Text style={[s.dayTxt, out && { color: C.faint }, i === 0 && s.sun, isToday && s.numTodayTxt]}>{Number(iso.slice(8))}</Text>
+                    <Text style={[s.dayTxt, out && { color: C.faint }, WEEKEND_COLOR[i], isToday && s.numTodayTxt]}>{Number(iso.slice(8))}</Text>
                   </View>
                   <Text mono style={s.lunar}>
                     {lunarTag(iso)}
@@ -97,9 +97,9 @@ function WeekStrip({ week, today, selected, onSelect, gutter }: { week: string[]
             onPress={() => onSelect(iso)}
             accessibilityLabel={dayLabel(iso)}
           >
-            <Text style={[s.sdWd, i === 0 && s.sun]}>{WEEKDAYS[i]}</Text>
+            <Text style={[s.sdWd, WEEKEND_COLOR[i]]}>{WEEKDAYS[i]}</Text>
             <View style={[s.num, { marginTop: 3 }, isToday && s.numToday]}>
-              <Text style={[s.sdNum, i === 0 && s.sun, isToday && { color: C.bg }]}>{Number(iso.slice(8))}</Text>
+              <Text style={[s.sdNum, WEEKEND_COLOR[i], isToday && { color: C.bg }]}>{Number(iso.slice(8))}</Text>
             </View>
             <Text mono style={[s.lunar, { marginTop: 2 }]}>
               {lunarTag(iso)}
@@ -315,7 +315,6 @@ export function DayView({ events, today, nowMin, selected, onSelect, onOpen }: V
 
 const s = StyleSheet.create({
   row: { flexDirection: 'row' },
-  sun: { color: C.accent },
   grid: { paddingHorizontal: 14 },
   dow: { flex: 1, textAlign: 'center', fontSize: 11, lineHeight: 13, fontWeight: '600', color: C.faint, paddingBottom: 8 },
   day: { flex: 1, height: 56, alignItems: 'center', paddingTop: 4, borderRadius: 14 },

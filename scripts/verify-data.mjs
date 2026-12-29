@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 process.env.TZ = 'Asia/Seoul';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'tintol-data-'));
-const c = spawnSync('npx', ['tsc', 'lib/day-events.ts', 'lib/form-values.ts', 'lib/time-blocks.ts', 'lib/alarm-plan.ts', 'lib/backup-format.ts', '--rootDir', '.', '--outDir', tmp,
+const c = spawnSync('npx', ['tsc', 'lib/day-events.ts', 'lib/form-values.ts', 'lib/time-blocks.ts', 'lib/alarm-plan.ts', 'lib/backup-format.ts', 'lib/briefing.ts', 'lib/critters.ts', '--rootDir', '.', '--outDir', tmp,
   '--module', 'commonjs', '--moduleResolution', 'bundler', '--target', 'es2022', '--esModuleInterop', '--skipLibCheck', '--ignoreConfig'], { cwd: ROOT, encoding: 'utf8' });
 if (c.status !== 0) { console.error('컴파일 실패:', c.stdout || c.stderr); process.exit(1); }
 symlinkSync(join(ROOT, 'node_modules'), join(tmp, 'node_modules'));
@@ -31,6 +31,8 @@ const { layoutBlocks, layoutBars } = lib('time-blocks.js');
 const { applyPatch, defaultFormValues, eventToFormValues, formToEventFields, formDiffs } = lib('form-values.js');
 const { planAlarms } = lib('alarm-plan.js');
 const { serializeBackup, parseBackup, combineBackup } = lib('backup-format.js');
+const { briefing, briefLine } = lib('briefing.js');
+const { critterAt, greetingAt } = lib('critters.js');
 const { loadEvents, saveEvents } = lib('event-storage.js');
 
 let fail = 0;
@@ -113,6 +115,28 @@ const one = applyUpdate(weekly, { date: '2027-01-22', endDate: '2027-01-22' }, '
 t('이번만 수정: 바꾼 날짜로 분리', one.splitSingle.date === '2027-01-22' && one.series.exDates.includes('2027-01-21'));
 const cut = applyDelete(weekly, 'THIS_AND_AFTER', '2027-01-21').series;
 t('이번 이후 삭제의 실행취소', applyUndo([cut], { event: weekly })[0].repeatUntil === undefined);
+
+// 시간대별 곤충
+const bug = (time) => critterAt(new Date(`2026-12-24T${time}+09:00`));
+const SLOTS = [['00:00:00', '04:59:59', 'owl'], ['05:00:00', '06:59:59', 'caterpillar'], ['07:00:00', '08:59:59', 'ant'], ['09:00:00', '11:59:59', 'bee'], ['12:00:00', '14:59:59', 'butterfly'], ['15:00:00', '17:59:59', 'ladybug'], ['18:00:00', '20:59:59', 'cricket'], ['21:00:00', '23:59:59', 'firefly']];
+t('시간대별 곤충 8가지, 시작과 끝 1초까지', SLOTS.every(([a, b, c]) => bug(a) === c && bug(b) === c));
+
+const hi = (time) => greetingAt(new Date(`2026-12-24T${time}+09:00`))?.text;
+t('인사는 아침 5시·점심 12시·저녁 18시부터, 그 밖에는 없음', hi('04:59:59') === undefined && hi('05:00:00') === '좋은 아침' && hi('11:59:59') === '좋은 아침' && hi('12:00:00') === '맛점 하세요.' && hi('15:00:00') === undefined && hi('18:00:00') === '행복한 저녁 되셔용' && hi('21:00:00') === undefined);
+
+// 곤충이 알려주는 약속
+const brief = (time, ...list) => briefing(list.map((e, i) => ev({ id: `b${i}`, ...e })), new Date(`2026-12-24T${time}:00+09:00`));
+const say = (l) => l.map((i) => `${i.d.event.id} ${i.when}`).join();
+const b1 = brief('09:35', { start: '09:00', end: '10:00' }, { start: '08:00', end: '09:00' }, { start: '11:00', end: '12:00' }, { start: '11:36', end: '12:00' }, { allDay: true });
+t('진행 중과 두 시간 안의 약속을 먼저, 끝난 약속은 맨 뒤', say(b1.urgent) === 'b0 진행 중,b2 1시간 25분 뒤' && say(b1.rest) === 'b4 종일,b3 11:36,b1 끝남' && b1.next === null);
+t('인사 다음 한 줄', briefLine(b1) === '지금 일정 외 3개' && briefLine(brief('09:00')) === null);
+const b2 = brief('23:00', { date: '2026-12-25', start: '00:30', end: '01:00' }, { date: '2026-12-25', start: '08:00', end: '09:00' });
+t('자정 넘어 곧 시작하는 약속도 미리 알림', say(b2.urgent) === 'b0 1시간 30분 뒤');
+const b3 = brief('09:00', { date: '2026-12-23', start: '23:00', endDate: '2026-12-24', end: '10:00' });
+t('어제 시작해 아직 끝나지 않은 약속은 진행 중', say(b3.urgent) === 'b0 진행 중');
+const b4 = brief('09:00', { date: '2027-03-02' }, { date: '2026-12-18', repeat: '매주', weekday: 5 });
+t('오늘 약속이 없으면 가장 가까운 다음 약속(반복 포함)', b4.next.when === '내일 10:00' && b4.next.d.occ === '2026-12-25' && brief('09:00').next === null);
+t('다른 시간대 약속도 실제 시작 시각으로', say(brief('23:00', { timezone: 'America/New_York', start: '10:00', end: '11:00' }).urgent) === 'b0 1시간 뒤');
 
 // 알림
 const now = new Date('2026-12-24T09:00:00+09:00').getTime();

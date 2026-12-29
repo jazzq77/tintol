@@ -4,7 +4,8 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '@/components/text';
-import { BackHeader, HomeBar, StatusBar } from '@/components/components';
+import { BackHeader, HomeBar, StatusBar, Toggle } from '@/components/components';
+import { loadCritterOn, saveCritterOn } from '@/lib/critters';
 import { useStore } from '@/lib/store';
 import { C } from '@/lib/tokens';
 import { HAS_SERVER, clearAuth, deleteAccount, getAuth, login, pullAll, pushAll, saveAuth, signup } from '@/lib/api';
@@ -20,7 +21,10 @@ export default function SettingsScreen() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const [critterOn, setCritterOn] = useState(true);
+
   useEffect(() => {
+    loadCritterOn().then(setCritterOn);
     getAuth().then(setAuth);
   }, []);
 
@@ -155,6 +159,22 @@ export default function SettingsScreen() {
           <Text style={s.cardMeta}>틴톨에 있는 일정은 그대로 두고, 없는 일정만 추가해요.</Text>
         </Pressable>
 
+        <Text style={s.section}>곤충 친구</Text>
+        <View style={[s.card, s.toggleCard]}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.cardName}>곤충 보이기</Text>
+            <Text style={s.cardMeta}>시간대마다 다른 곤충이 달력 위에서 놀아요. 누르면 오늘 약속을 알려줘요.</Text>
+          </View>
+          <Toggle
+            label="곤충 보이기"
+            on={critterOn}
+            onChange={(on) => {
+              setCritterOn(on);
+              saveCritterOn(on);
+            }}
+          />
+        </View>
+
         <Text style={s.section}>캘린더</Text>
         <Pressable style={[s.card, { marginTop: 4 }]} onPress={() => router.push('/calendars')}>
           <Text style={s.cardName}>내 캘린더 관리 ›</Text>
@@ -248,6 +268,7 @@ const s = StyleSheet.create({
     marginHorizontal: 20,
     marginTop: 16,
   },
+  toggleCard: { marginTop: 4, flexDirection: 'row', alignItems: 'center', gap: 14 },
   cardName: { fontSize: 16, fontWeight: '700', color: C.ink },
   cardMeta: { fontSize: 13, color: C.sub, marginTop: 4, lineHeight: 19 },
   input: {

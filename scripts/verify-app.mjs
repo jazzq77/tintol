@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 실제 화면 조작 검증 — 월·주·일 보기, 약속 추가·저장 유지, 10년 보기, 양력·음력 반복 수정/삭제, 설정
+// 실제 화면 조작 검증 — 월·주·일 보기, 약속 추가·저장 유지, 10년 보기, 책장 넘기기, 곤충, 양력·음력 반복 수정/삭제, 설정
 // 전제: npx expo export --platform web && npx serve dist -s -l 8099
 // 실행: npm run verify:app [-- --url http://127.0.0.1:8099 --out /tmp/shots]
 import { chromium } from 'playwright';
@@ -11,7 +11,7 @@ const OUT = arg('--out', '/tmp/tintol-shots');
 mkdirSync(OUT, { recursive: true });
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
-const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, timezoneId: 'Asia/Seoul', locale: 'ko-KR' });
+const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, timezoneId: 'Asia/Seoul', locale: 'ko-KR' });
 const page = await ctx.newPage();
 await page.clock.install({ time: new Date('2026-12-24T09:41:00+09:00') });
 page.setDefaultTimeout(6000);
@@ -22,11 +22,20 @@ let fail = 0;
 const t = (name, ok) => { console.log((ok ? 'PASS ' : 'FAIL ') + name); if (!ok) fail++; };
 const vis = (x) => (typeof x === 'string' ? page.getByText(x, { exact: true }) : page.getByText(x)).filter({ visible: true });
 const tap = async (x) => { await vis(x).last().click(); await page.waitForTimeout(500); };
-const label = async (x) => { await page.getByLabel(x, { exact: true }).filter({ visible: true }).last().click(); await page.waitForTimeout(500); };
+const label = async (x) => { await page.getByLabel(x, { exact: true }).filter({ visible: true }).last().click(); await page.waitForTimeout(650); }; // 책장이 다 넘어갈 때까지
 const block = async (x) => (await page.getByLabel(`${x} 수정`, { exact: true }).filter({ visible: true }).count()) > 0; // 시간표·목록의 약속
 const has = async (x) => (await vis(x).count()) > 0;
 const goToday = async () => { await vis('오늘').first().click(); await page.waitForTimeout(500); }; // 안내 문장이 아니라 오른쪽 위 버튼
 const shot = (n) => page.screenshot({ path: `${OUT}/${n}.png` });
+const cdp = await ctx.newCDPSession(page);
+const swipe = async (dx, dy = 0) => { // 손가락으로 밀기
+  const at = (k) => ({ x: 180 - dx / 2 + dx * k, y: 330 - dy / 2 + dy * k });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at(0)] });
+  for (let i = 1; i <= 10; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at(i / 10)] }); await page.waitForTimeout(30); }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(700);
+};
+const color = (x) => vis(x).first().evaluate((el) => getComputedStyle(el).color);
 const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('tintol:events:v1') ?? '[]'));
 const title = (x) => page.getByPlaceholder('예: 민지랑 저녁').filter({ visible: true }).fill(x);
 const reload = async () => { await page.goto(BASE, { waitUntil: 'networkidle' }); await page.waitForTimeout(800); };
@@ -36,7 +45,36 @@ try {
   t('첫 실행: 이번 달 달력, 오늘의 10년 기록은 비어 있음', (await has('12월')) && (await has('10년간의 12월 24일')) && (await has('2017–2026 · 0개 해에 약속 0개')) && (await vis('약속 없음').count()) === 10);
   t('음력은 1·10·20일에만 표시', (await has('11.1')) && (await has('11.10')) && (await has('11.20')));
   t('아래 탭이 없고 설정은 오른쪽 위에', !(await has('캘린더')) && (await page.getByLabel('설정', { exact: true }).boundingBox()).x > 290);
+  t('토요일은 파랑, 일요일은 주황, 평일은 그대로', (await color('토')) === 'rgb(61, 116, 214)' && (await color('26')) === 'rgb(61, 116, 214)' && (await color('27')) === 'rgb(208, 95, 67)' && (await color('25')) === 'rgb(29, 28, 26)');
   await shot('01-month');
+
+  // 책장 넘기기
+  t('아침에 처음 열면 인사', await has('좋은 아침'));
+  await swipe(-200);
+  t('월 보기: 왼쪽으로 밀면 다음 달', (await has('1월')) && (await has('2027')));
+  await swipe(200);
+  t('월 보기: 오른쪽으로 밀면 이전 달', (await has('12월')) && (await has('2026')));
+  await swipe(-40);
+  t('조금만 밀면 제자리로 돌아옴', await has('12월'));
+  await swipe(-30, -200);
+  t('위아래로 밀 때는 넘어가지 않음', await has('12월'));
+  await page.evaluate(() => document.querySelectorAll('*').forEach((el) => el.scrollTop && (el.scrollTop = 0)));
+  const next = page.getByLabel('다음', { exact: true });
+  await next.click(); await next.click(); await next.click(); await page.waitForTimeout(700);
+  t('버튼을 빠르게 세 번 누르면 세 달', (await has('3월')) && (await has('2027')));
+  await goToday();
+  await label('주 보기'); await swipe(-200);
+  t('주 보기: 밀어서 다음 주', await has('12월 5주'));
+  await swipe(200); await label('일 보기'); await swipe(200);
+  t('일 보기: 밀어서 이전 날', await has('12월 23일 수요일'));
+  await swipe(-200); await label('월 보기');
+
+  // 곤충
+  t('인사는 스크롤 뒤 사라지고 다시 나오지 않음', !(await has('좋은 아침')));
+  await label('꿀벌, 오늘 약속 듣기');
+  t('곤충을 누르면 오늘 약속이 없다고 알려줌', await has('오늘은 약속이 없어요'));
+  await label('닫기');
+  t('바깥을 누르면 말풍선이 닫힘', !(await has('오늘은 약속이 없어요')));
 
   await label('약속 추가');
   t('새 약속 창: 고른 날짜, 저녁 7~8시', (await page.getByLabel('시작 날짜 2026. 12. 24.').count()) === 1 && (await page.getByLabel('종료 시간 오후 08:00').count()) === 1);
@@ -56,6 +94,19 @@ try {
   t('저장 후 10년 기록에 표시', (await has('치과 예약')) && (await has('2017–2026 · 1개 해에 약속 1개')));
   await reload();
   const [e] = await stored();
+  await page.clock.setSystemTime(new Date('2026-12-24T12:40:00+09:00')); await reload();
+  t('점심에 처음 열면 인사', await has('맛점 하세요.'));
+  await shot('02-greeting');
+  await swipe(0, -60);
+  t('스크롤하면 인사가 오늘 일정으로 바뀜', !(await has('맛점 하세요.')) && (await has('1시간 45분 뒤 치과 예약')));
+  await shot('02-line');
+  await reload();
+  t('같은 점심에 다시 열면 인사하지 않음', !(await has('맛점 하세요.')));
+  await label('나비, 오늘 약속 듣기');
+  t('나비가 곧 시작할 약속을 알려줌', (await has('오늘 약속이 1개 있어요')) && (await has('1시간 45분 뒤')));
+  await label('1시간 45분 뒤 치과 예약');
+  t('말풍선의 약속을 누르면 열림', (await page.getByLabel('시작 날짜 2026. 12. 24.').count()) === 1);
+  await page.clock.setSystemTime(new Date('2026-12-24T09:41:00+09:00')); await reload();
   t('앱을 다시 열어도 모든 항목 유지', (await has('치과 예약')) && e.start === '14:25' && e.end === '15:25' && e.reminder === '30분 전, 1시간 전' && e.location === '시청역' && e.memo === '보험 서류 챙기기' && e.color === 2);
 
   // 지난 해 같은 날에 추가 → 10년 기록
@@ -117,7 +168,10 @@ try {
 
   // 설정
   await label('설정'); await shot('09-settings');
-  t('설정 맨 아래 문구', ((await page.getByText(/^TinTol\(/).last().textContent()) ?? '').replace(/\s+/g, ' ').trim() === 'TinTol(www.ErnoAI.com) 1.0.0');
+  await label('곤충 보이기'); await tap('‹ 달력');
+  t('설정에서 곤충을 끄면 사라짐', (await page.getByLabel(/오늘 약속 듣기$/).count()) === 0);
+  await label('설정'); await label('곤충 보이기');
+  t('설정 맨 아래 문구', ((await page.getByText(/^TinTol\(/).last().textContent()) ?? '').replace(/\s+/g, ' ').trim() === 'TinTol(www.ErnoAI.com) 1.1.0');
   t('서버 없는 빌드에는 가입 화면이 없음', !(await has('가입하기')));
   await tap(/내 캘린더 관리/); await tap('＋ 새 캘린더'); await page.getByPlaceholder('예: 가족').fill('가족'); await tap('만들기');
   await shot('10-calendars');

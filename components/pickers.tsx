@@ -5,7 +5,7 @@ import { REMINDER_OFFSET_MINUTES } from '@/lib/alarm-plan';
 import { WEEKDAYS, pad2, toDate } from '@/lib/date';
 import { lunarFull, lunarTag } from '@/lib/lunar';
 import { TZ_OPTIONS, tzPreview } from '@/lib/timezones';
-import { C } from '@/lib/tokens';
+import { C, WEEKEND_COLOR } from '@/lib/tokens';
 import { SheetModal, StripScroll } from './components';
 import { Text, TextInput } from './text';
 
@@ -53,7 +53,7 @@ export function DateSheet({ title, value, onApply, onClose }: { title: string; v
       </View>
       <View style={s.calRow}>
         {WEEKDAYS.map((w, i) => (
-          <Text key={w} style={[s.calWd, i === 0 && { color: C.accent }]}>
+          <Text key={w} style={[s.calWd, WEEKEND_COLOR[i]]}>
             {w}
           </Text>
         ))}
@@ -65,7 +65,7 @@ export function DateSheet({ title, value, onApply, onClose }: { title: string; v
               <View key={i} style={s.calCell} />
             ) : (
               <Pressable key={i} style={[s.calCell, iso === picked && s.calSel]} onPress={() => setPicked(iso)} accessibilityLabel={`${ym.m}월 ${Number(iso.slice(8))}일 선택`}>
-                <Text style={[s.calDay, i === 0 && { color: C.accent }, iso === picked && { color: C.bg }]}>{Number(iso.slice(8))}</Text>
+                <Text style={[s.calDay, WEEKEND_COLOR[i], iso === picked && { color: C.bg }]}>{Number(iso.slice(8))}</Text>
                 <Text mono style={s.calLunar}>
                   {lunarTag(iso)}
                 </Text>

@@ -1,13 +1,18 @@
 // 주 화면 — 월·주·일 달력과 그 아래 시트(오늘이면 10년간의 같은 날, 아니면 그날의 약속)
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, AppState, LayoutChangeEvent, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DayView, MonthView, WeekView } from '@/components/calendar-views';
 import { EASE, StatusBar, Toast } from '@/components/components';
+import { Critter, CritterSay } from '@/components/critter';
+import { CritterBrief } from '@/components/critter-brief';
 import { DaySheet, DecadeSheet } from '@/components/day-sheet';
+import { PageTurn, PageTurnHandle } from '@/components/page-turn';
 import { DateSheet } from '@/components/pickers';
 import { Text } from '@/components/text';
+import { briefLine, briefing } from '@/lib/briefing';
+import { critterAt, greetingAt, loadCritterOn, takeGreeting } from '@/lib/critters';
 import { WEEKDAYS, shiftISO, toDate, toISO, weekOf } from '@/lib/date';
 import { DayEvent } from '@/lib/day-events';
 import { useStore } from '@/lib/store';
@@ -20,15 +25,20 @@ const MODES: { key: ViewMode; label: string }[] = [
   { key: 'day', label: '일' },
 ];
 
-// 지금 시각 — 30초마다, 그리고 앱으로 돌아올 때 갱신
+// 지금 시각 — 매 분이 시작될 때, 그리고 앱으로 돌아올 때 갱신
 function useNow(): Date {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const tick = () => setNow(new Date());
-    const timer = setInterval(tick, 30000);
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      clearTimeout(timer);
+      setNow(new Date());
+      timer = setTimeout(tick, 60000 - (Date.now() % 60000) + 20);
+    };
+    tick();
     const sub = AppState.addEventListener('change', (state) => state === 'active' && tick());
     return () => {
-      clearInterval(timer);
+      clearTimeout(timer);
       sub.remove();
     };
   }, []);
@@ -51,6 +61,38 @@ export default function CalendarScreen() {
   const [replay, setReplay] = useState({ key: 0, on: true });
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const sheetTop = useRef(0);
+  const book = useRef<PageTurnHandle>(null);
+
+  const [critterOn, setCritterOn] = useState(false);
+  useFocusEffect(
+    React.useCallback(() => {
+      loadCritterOn().then(setCritterOn); // 설정에서 돌아왔을 때도 반영
+    }, [])
+  );
+  const critterSpace = useRef<React.ComponentRef<typeof View>>(null);
+  const [talk, setTalk] = useState<{ top: number; tailX: number } | null>(null);
+  const brief = useMemo(() => briefing(events, now), [events, now]);
+  const hush = React.useCallback(() => setTalk(null), []);
+
+  // 아침·점심·저녁에 처음 만나면 인사하고, 화면을 밀거나 잠시 지나면 오늘 일정 한 줄로 바뀌었다가 사라진다
+  const [say, setSay] = useState<{ text: string; greet: boolean } | null>(null);
+  const [spot, setSpot] = useState({ x: 0, y: 0, width: 0, height: 0 }); // 곤충이 노는 자리
+  const greeted = useRef('');
+  useEffect(() => {
+    const g = greetingAt(now);
+    if (!critterOn || !g || g.id === greeted.current || AppState.currentState === 'background') return;
+    greeted.current = g.id;
+    takeGreeting(g.id).then((first) => first && setSay({ text: g.text, greet: true }));
+  }, [now, critterOn]);
+  const line = briefLine(brief);
+  const afterGreeting = () => setSay((cur) => (cur?.greet ? line && { text: line, greet: false } : cur) || null);
+  const sayNext = useRef(afterGreeting);
+  sayNext.current = () => (say?.greet ? afterGreeting() : setSay(null));
+  useEffect(() => {
+    if (!say) return;
+    const timer = setTimeout(() => sayNext.current(), 6000);
+    return () => clearTimeout(timer);
+  }, [say]);
 
   // 저장·알림처럼 다른 화면에서 날짜가 바뀐 경우에도 그 달을 펼친다
   useEffect(() => setMonth(selected.slice(0, 7)), [selected]);
@@ -64,13 +106,13 @@ export default function CalendarScreen() {
     setReplay((r) => ({ key: r.key + 1, on: true }));
     requestAnimationFrame(() => scroll.current?.scrollTo({ y: Math.max(0, sheetTop.current - 60), animated: true }));
   };
+  // 한 장(한 달·한 주·하루) 옆의 날짜
+  const monthAt = (n: number) => toISO(new Date(y, m - 1 + n, 1)).slice(0, 7);
+  const dateAt = (n: number) => (n ? shiftISO(selected, n * (mode === 'week' ? 7 : 1)) : selected);
   const step = (dir: 1 | -1) => {
-    if (mode === 'month') {
-      setMonth(toISO(new Date(y, m - 1 + dir, 1)).slice(0, 7));
-      return;
-    }
+    if (mode === 'month') return setMonth(monthAt(dir));
     setReplay((r) => ({ ...r, on: false }));
-    store.setDate(shiftISO(selected, dir * (mode === 'week' ? 7 : 1)));
+    store.setDate(dateAt(dir));
   };
   const change = (next: ViewMode) => {
     setMode(next);
@@ -92,21 +134,41 @@ export default function CalendarScreen() {
         : [`${sel.getMonth() + 1}월 ${sel.getDate()}일`, `${WEEKDAYS[sel.getDay()]} · ${sel.getFullYear()}`];
 
   const isToday = selected === today;
-  const view = { events, today, nowMin: now.getHours() * 60 + now.getMinutes(), selected, onSelect: select, onOpen: open };
+  const view = { events, today, nowMin: now.getHours() * 60 + now.getMinutes(), onSelect: select, onOpen: open };
+  const page = (n: number) => {
+    if (mode === 'month') return <MonthView {...view} selected={selected} year={Number(monthAt(n).slice(0, 4))} month={Number(monthAt(n).slice(5))} />;
+    return mode === 'week' ? <WeekView {...view} selected={dateAt(n)} /> : <DayView {...view} selected={dateAt(n)} />;
+  };
+  const pageKey = (n: number) => (mode === 'month' ? monthAt(n) : mode === 'week' ? weekOf(dateAt(n))[0] : dateAt(n));
 
   return (
     <View style={s.root}>
       <StatusBar />
-      <ScrollView ref={scroll} showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }}>
+      {/* 화면을 밀어 올려도 한 줄은 읽을 수 있게 달력 바깥에 둔다 */}
+      <View style={s.sayLayer}>{say && <CritterSay text={say.text} center={spot.x + spot.width / 2} top={spot.y + spot.height} />}</View>
+      <ScrollView ref={scroll} onScroll={(e) => e.nativeEvent.contentOffset.y > 4 && afterGreeting()} scrollEventThrottle={64} showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }}>
         <View style={s.header}>
           <Text style={s.brand}>
             Tin<Text style={[s.brand, { color: C.accent }]}>Tol</Text>
           </Text>
+          {critterOn && (
+            <View ref={critterSpace} style={s.critterSpace} collapsable={false} onLayout={(e) => setSpot(e.nativeEvent.layout)}>
+              <Critter
+                kind={critterAt(now)}
+                alert={brief.urgent.some((i) => i.state === 'soon')}
+                talking={!!talk || !!say}
+                onPress={() => {
+                  setSay(null);
+                  critterSpace.current?.measureInWindow((x, top, w, h) => setTalk({ top: top + h, tailX: x + w / 2 }));
+                }}
+              />
+            </View>
+          )}
           <View style={s.nav}>
-            <IconButton label="이전" onPress={() => step(-1)}>
+            <IconButton label="이전" onPress={() => book.current?.flip(-1)}>
               <Text style={s.icon}>‹</Text>
             </IconButton>
-            <IconButton label="다음" onPress={() => step(1)}>
+            <IconButton label="다음" onPress={() => book.current?.flip(1)}>
               <Text style={s.icon}>›</Text>
             </IconButton>
             <IconButton label="설정" onPress={() => router.push('/settings')}>
@@ -129,7 +191,7 @@ export default function CalendarScreen() {
 
         <Segment mode={mode} onChange={change} />
 
-        {mode === 'month' ? <MonthView {...view} year={y} month={m} /> : mode === 'week' ? <WeekView {...view} /> : <DayView {...view} />}
+        <PageTurn key={mode} ref={book} keyOf={pageKey} render={page} onTurn={step} onStart={afterGreeting} />
 
         {!isToday && (
           <View style={s.hint}>
@@ -169,6 +231,19 @@ export default function CalendarScreen() {
         <View style={[s.plus, { width: 2, height: 14 }]} />
       </Pressable>
       <Toast toast={store.toast} onUndo={store.undoDelete} onDone={store.clearToast} />
+      {talk && (
+        <CritterBrief
+          brief={brief}
+          today={today}
+          top={talk.top}
+          tailX={talk.tailX}
+          onClose={hush}
+          onOpen={(d) => {
+            hush();
+            open(d);
+          }}
+        />
+      )}
       {jumping && (
         <DateSheet
           title="날짜로 이동"
@@ -231,6 +306,8 @@ const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 10, paddingHorizontal: 22, paddingBottom: 6 },
   brand: { fontSize: 20, fontWeight: '800', letterSpacing: -0.4, color: C.ink },
+  sayLayer: { zIndex: 5 },
+  critterSpace: { flex: 1, alignSelf: 'stretch', flexDirection: 'row' },
   nav: { flexDirection: 'row', gap: 4 },
   iconBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   icon: { fontSize: 18, color: C.ink },

@@ -6,6 +6,7 @@ export const C = {
   faint: '#a8a49c', // 요일·음력·빈 상태
   line: '#e4e1da', // 선·테두리
   accent: '#d05f43',
+  saturday: '#3d74d6',
   accentSoft: '#ffe5de',
   selCol: 'rgba(255,229,222,0.45)', // 주 보기에서 고른 날의 세로줄
   track: '#ece9e3', // 월·주·일 전환 배경
@@ -24,3 +25,6 @@ export const C = {
 export const EVENT_COLORS = ['#d05f43', '#00a166', '#4d84df', '#af7c00'] as const;
 export const EVENT_SOFT = ['#ffe7df', '#dbf6e7', '#e1f0ff', '#f9edd5'] as const;
 export const COLOR_NAMES = ['주황', '초록', '파랑', '황토'] as const;
+
+// 요일 줄의 순서대로: 일요일은 주황, 토요일은 파랑
+export const WEEKEND_COLOR: Record<number, { color: string } | undefined> = { 0: { color: C.accent }, 6: { color: C.saturday } };
