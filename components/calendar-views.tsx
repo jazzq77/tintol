@@ -61,7 +61,7 @@ export function MonthView({ events, today, selected, onSelect, year, month }: Vi
                   onPress={() => onSelect(iso)}
                   accessibilityLabel={`${dayLabel(iso)} 약속 ${list.length}개`}
                 >
-                  <View style={[s.num, isToday && s.numToday]}>
+                  <View key={isToday ? 'today' : 'day'} style={[s.num, isToday && s.numToday]}>
                     <Text style={[s.dayTxt, out && { color: C.faint }, WEEKEND_COLOR[i], isToday && s.numTodayTxt]}>{Number(iso.slice(8))}</Text>
                   </View>
                   <Text mono style={s.lunar}>
@@ -98,7 +98,7 @@ function WeekStrip({ week, today, selected, onSelect, gutter }: { week: string[]
             accessibilityLabel={dayLabel(iso)}
           >
             <Text style={[s.sdWd, WEEKEND_COLOR[i]]}>{WEEKDAYS[i]}</Text>
-            <View style={[s.num, { marginTop: 3 }, isToday && s.numToday]}>
+            <View key={isToday ? 'today' : 'day'} style={[s.num, { marginTop: 3 }, isToday && s.numToday]}>
               <Text style={[s.sdNum, WEEKEND_COLOR[i], isToday && { color: C.bg }]}>{Number(iso.slice(8))}</Text>
             </View>
             <Text mono style={[s.lunar, { marginTop: 2 }]}>

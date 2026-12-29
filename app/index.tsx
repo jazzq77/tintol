@@ -312,7 +312,8 @@ const s = StyleSheet.create({
   iconBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   icon: { fontSize: 18, color: C.ink },
   gear: { fontSize: 18, color: C.ink },
-  monthRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingTop: 6, paddingHorizontal: 22, paddingBottom: 12 },
+  // 높이 고정: 안드로이드가 글자 기준선을 다시 재면서 아래 달력이 몇 픽셀 튀는 것을 막는다
+  monthRow: { height: 56, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingTop: 6, paddingHorizontal: 22, paddingBottom: 12 },
   titleBtn: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   title: { fontSize: 30, lineHeight: 36, fontWeight: '700', letterSpacing: -0.9, color: C.ink },
   titleSub: { fontSize: 14, color: C.faint },

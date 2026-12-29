@@ -184,14 +184,17 @@ export function CritterSay({ text, center, top }: { text: string; center: number
     Animated.timing(show, { toValue: 1, duration: 260, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
   }, [show, text]);
   return (
-    <View style={[s.sayRow, { left: center - 120, top }]} accessibilityLiveRegion="polite">
-      <Animated.View style={[s.say, { opacity: show, transform: [{ scale: show.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) }] }]}>
-        <View style={s.sayTail} />
+    <Animated.View
+      style={[s.sayRow, { left: center - 120, top, opacity: show, transform: [{ scale: show.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) }] }]}
+      accessibilityLiveRegion="polite"
+    >
+      <View style={s.say}>
         <Text style={s.sayTxt} numberOfLines={1}>
           {text}
         </Text>
-      </Animated.View>
-    </View>
+      </View>
+      <View style={s.sayTail} />
+    </Animated.View>
   );
 }
 
@@ -258,7 +261,7 @@ const s = StyleSheet.create({
   badge: { position: 'absolute', top: -4, right: -5, width: 12, height: 12, borderRadius: 6, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
   sayRow: { position: 'absolute', width: 240, marginTop: 4, alignItems: 'center', pointerEvents: 'none' },
   say: { backgroundColor: C.white, borderRadius: 14, paddingVertical: 8, paddingHorizontal: 14, boxShadow: '0 6px 18px rgba(0,0,0,0.16)' },
-  sayTail: { position: 'absolute', top: -4, left: '50%', marginLeft: -5, width: 10, height: 10, borderRadius: 2, backgroundColor: C.white, transform: [{ rotate: '45deg' }] },
+  sayTail: { position: 'absolute', top: -4, left: 115, width: 10, height: 10, borderRadius: 2, backgroundColor: C.white, transform: [{ rotate: '45deg' }] },
   sayTxt: { fontSize: 14, fontWeight: '600', color: C.ink },
   badgeTxt: { fontSize: 9, lineHeight: 11, fontWeight: '800', color: C.white },
 });
