@@ -27,6 +27,7 @@ const shade = (a: number) => (C.dark ? `rgba(0,0,0,${Math.min(0.8, a * 2.6)})` :
 
 export function PageTurn({ keyOf, render, onTurn, onStart, ref }: Props) {
   const [turn, setTurn] = useState<Dir | null>(null);
+  const [fresh, setFresh] = useState(0);
   const [height, setHeight] = useState(0);
   const [leaf, setLeaf] = useState(0); // 넘어가는 장의 높이
   const { width } = useWindowDimensions();
@@ -60,6 +61,8 @@ export function PageTurn({ keyOf, render, onTurn, onStart, ref }: Props) {
         L.turned = true;
         L.onTurn(dir);
       }
+      // 기울여 접었던 장을 그대로 펼쳐 두면 안드로이드에서 그 안의 버튼이 눌리지 않는다 — 새로 그린다
+      if (commit === (dir === -1)) setFresh((n) => n + 1);
       setTurn(null);
     };
     const settle = (commit: boolean, duration: number, easing = EASE) => {
@@ -156,7 +159,7 @@ export function PageTurn({ keyOf, render, onTurn, onStart, ref }: Props) {
       {offsets.map((offset) => {
         const top = offset === topOffset;
         return (
-          <View key={keyOf(offset)} style={top ? s.top : undefined} aria-hidden={!!turn && offset !== 0}>
+          <View key={`${keyOf(offset)}:${fresh}`} style={top ? s.top : undefined} aria-hidden={!!turn && offset !== 0}>
             {top && (
               <View style={[s.under, { width, height: H }]}>
                 <Animated.View style={[square, { left: -half, top: -half, opacity: fold.lift, transform: fold.there }]}>
@@ -164,8 +167,8 @@ export function PageTurn({ keyOf, render, onTurn, onStart, ref }: Props) {
                 </Animated.View>
               </View>
             )}
-            <Animated.View style={top ? [square, s.clip, { left: -half, top: -half, transform: fold.clip }] : undefined}>
-              <Animated.View style={top ? [square, { transform: fold.page }] : undefined}>
+            <Animated.View style={top ? [square, s.clip, { left: -half, top: -half, transform: fold.clip }] : s.flat}>
+              <Animated.View style={top ? [square, { transform: fold.page }] : s.flat}>
                 <View
                   style={top ? [inside, { minHeight: H, backgroundColor: C.bg }] : undefined}
                   onLayout={(e) => setLeaf(e.nativeEvent.layout.height)}
@@ -176,7 +179,11 @@ export function PageTurn({ keyOf, render, onTurn, onStart, ref }: Props) {
               </Animated.View>
               {top && (
                 <Animated.View style={[square, { transform: fold.flap }]}>
-                  <Animated.View style={[inside, s.shadow, { height: H, opacity: fold.lift }]} />
+                  <Animated.View style={[inside, { height: H, opacity: fold.lift }]}>
+                    <View style={[s.edge, { left: width }]} />
+                    <View style={s.rimTop} />
+                    <View style={s.rimBottom} />
+                  </Animated.View>
                   <View style={[inside, s.back, { height: H }]}>
                     <Animated.View style={[square, { left: -half, top: -half, transform: fold.there }]}>
                       <View style={[s.curl, { left: half - 3 }]} />
@@ -196,12 +203,16 @@ const s = themed(() => StyleSheet.create({
   // 웹에서는 글자 선택이나 브라우저의 뒤로 가기 동작이 끼어들어 넘기기가 끊긴다
   book: Platform.OS === 'web' ? ({ userSelect: 'none', touchAction: 'pan-y' } as ViewStyle) : {},
   lifted: { zIndex: 3 }, // 들린 모서리가 아래 시트 위로 지나가게
-  top: { position: 'absolute', left: 0, right: 0, top: 0, pointerEvents: 'none' },
+  top: { position: 'absolute', left: 0, right: 0, top: 0 },
+  flat: { overflow: 'visible' }, // 안드로이드는 빠진 값을 되돌리지 않을 때가 있어 펼친 상태도 분명히 적는다
   under: { position: 'absolute', left: 0, top: 0, overflow: 'hidden' },
   clip: { overflow: 'hidden' },
   // 접혀 넘어온 종이의 뒷면과 그 그림자
   back: { overflow: 'hidden', backgroundColor: C.paper },
-  shadow: { backgroundColor: C.paper, boxShadow: `0 0 22px 2px ${shade(0.28)}` },
+  // 흐림 그림자(boxShadow)는 기울어진 채 움직이면 안드로이드에서 느려서 그라데이션으로 대신한다
+  edge: { position: 'absolute', top: 0, bottom: 0, width: 26, ...gradient(`linear-gradient(to right, ${shade(0.2)}, ${shade(0.07)} 40%, ${shade(0)})`) },
+  rimTop: { position: 'absolute', left: 0, right: 0, top: -14, height: 14, ...gradient(`linear-gradient(to top, ${shade(0.13)}, ${shade(0)})`) },
+  rimBottom: { position: 'absolute', left: 0, right: 0, bottom: -14, height: 14, ...gradient(`linear-gradient(to bottom, ${shade(0.16)}, ${shade(0)})`) },
   // 접히는 선을 따라 둥글게 말린 명암
   curl: {
     position: 'absolute',
