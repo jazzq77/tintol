@@ -1,13 +1,13 @@
-// 달력 아래 흰 시트 — 오늘을 고르면 10년간의 같은 날, 다른 날이면 그날의 약속
+// 달력 아래 시트 — 고른 날짜와 같은 월·일의 10년치 약속
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
 import { eventColor } from '@/lib/calendars';
-import { dayLabel } from '@/lib/date';
-import { DayEvent, YearDay, decadeOf, eventsOn } from '@/lib/day-events';
+import { WEEKDAYS, toDate } from '@/lib/date';
+import { DayEvent, YearDay, decadeOf } from '@/lib/day-events';
 import { lunarFull } from '@/lib/lunar';
 import { repeatLabel } from '@/lib/repeat';
 import { useStore } from '@/lib/store';
-import { C, EVENT_COLORS } from '@/lib/tokens';
+import { C, EVENT_COLORS, themed } from '@/lib/tokens';
 import { Event } from '@/lib/types';
 import { EASE } from './components';
 import { Text, keepWords } from './text';
@@ -45,32 +45,14 @@ function EventRow({ d, last, compact, onPress }: { d: DayEvent; last: boolean; c
   );
 }
 
-export function DaySheet({ events, date, onOpen }: { events: Event[]; date: string; onOpen: (d: DayEvent) => void }) {
-  const list = useMemo(() => eventsOn(events, date), [events, date]);
-  return (
-    <>
-      <View style={s.head}>
-        <View style={{ flex: 1 }}>
-          <Text style={s.sheetTitle}>{dayLabel(date)}</Text>
-          <Text style={s.sheetSub}>{[lunarFull(date), list.length ? `약속 ${list.length}개` : '일정이 비어 있어요'].filter(Boolean).join(' · ')}</Text>
-        </View>
-      </View>
-      {list.map((d, i) => (
-        <EventRow key={d.key} d={d} last={i === list.length - 1} onPress={() => onOpen(d)} />
-      ))}
-      {list.length === 0 && <Text style={s.empty}>+ 버튼으로 약속을 추가해 보세요</Text>}
-    </>
-  );
-}
-
 // animate: 오늘을 새로 눌렀을 때만 막대와 목록이 차오르는 효과를 보여준다
-export function DecadeSheet({ events, today, animate, onOpen, onJump }: { events: Event[]; today: string; animate: boolean; onOpen: (d: DayEvent) => void; onJump: (y: number) => void }) {
-  const years = useMemo(() => decadeOf(events, today), [events, today]);
+export function DecadeSheet({ events, date, today, animate, onOpen, onJump }: { events: Event[]; date: string; today: string; animate: boolean; onOpen: (d: DayEvent) => void; onJump: (y: number) => void }) {
+  const years = useMemo(() => decadeOf(events, date, today), [events, date, today]);
   const tops = useRef<Record<number, number>>({});
   const total = years.reduce((n, y) => n + y.events.length, 0);
   const filled = years.filter((y) => y.events.length > 0).length;
   const max = Math.max(1, ...years.map((y) => y.events.length));
-  const [, m, d] = today.split('-').map(Number);
+  const [, m, d] = date.split('-').map(Number);
   return (
     <>
       <View style={s.head}>
@@ -82,22 +64,26 @@ export function DecadeSheet({ events, today, animate, onOpen, onJump }: { events
             {years[years.length - 1].year}–{years[0].year} · {filled}개 해에 약속 {total}개
           </Text>
         </View>
-        <View style={s.badge}>
-          <Text style={s.badgeTxt}>TODAY</Text>
-        </View>
+        {date === today ? (
+          <View style={s.badge}>
+            <Text style={s.badgeTxt}>TODAY</Text>
+          </View>
+        ) : (
+          <Text style={s.lunar}>{[`${WEEKDAYS[toDate(date).getDay()]}요일`, lunarFull(date)].filter(Boolean).join(' · ')}</Text>
+        )}
       </View>
       <View style={s.summary}>
         {[...years].reverse().map((y) => (
           <Pressable key={y.year} style={s.yb} onPress={() => onJump(tops.current[y.year] ?? 0)} accessibilityLabel={`${y.year}년 약속 ${y.events.length}개`}>
-            <Fill ratio={y.events.length / max} animate={animate} />
-            <Text mono style={[s.ybLbl, y.events.length > 0 && { color: C.white }]}>
+            <Fill ratio={y.events.length && 0.4 + (0.6 * y.events.length) / max} animate={animate} />
+            <Text mono style={[s.ybLbl, y.events.length > 0 && { color: C.onAccent }]}>
               {String(y.year).slice(2)}
             </Text>
           </Pressable>
         ))}
       </View>
       {years.map((y, i) => (
-        <YearRow key={y.year} y={y} index={i} animate={animate} onOpen={onOpen} onTop={(top) => (tops.current[y.year] = top)} />
+        <YearRow key={y.year} y={y} index={i} picked={y.iso === date} animate={animate} onOpen={onOpen} onTop={(top) => (tops.current[y.year] = top)} />
       ))}
     </>
   );
@@ -111,7 +97,7 @@ function Fill({ ratio, animate }: { ratio: number; animate: boolean }) {
   return <Animated.View style={[s.fill, { height: h.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }]} />;
 }
 
-function YearRow({ y, index, animate, onOpen, onTop }: { y: YearDay; index: number; animate: boolean; onOpen: (d: DayEvent) => void; onTop: (top: number) => void }) {
+function YearRow({ y, index, picked, animate, onOpen, onTop }: { y: YearDay; index: number; picked: boolean; animate: boolean; onOpen: (d: DayEvent) => void; onTop: (top: number) => void }) {
   const show = useRef(new Animated.Value(animate ? 0 : 1)).current;
   useEffect(() => {
     if (animate) Animated.timing(show, { toValue: 1, duration: 450, delay: index * 45, easing: Easing.ease, useNativeDriver: true }).start();
@@ -128,7 +114,7 @@ function YearRow({ y, index, animate, onOpen, onTop }: { y: YearDay; index: numb
         </Text>
         <Text style={s.ago}>{y.label}</Text>
         <View style={s.rail} />
-        <View style={[s.node, has && { backgroundColor: C.accent, borderColor: C.accent }, index === 0 && { backgroundColor: C.ink, borderColor: C.ink }]} />
+        <View style={[s.node, has && { backgroundColor: C.accent, borderColor: C.accent }, picked && { backgroundColor: C.ink, borderColor: C.ink }]} />
       </View>
       <View style={s.evs}>
         {y.events.map((d, i) => (
@@ -140,13 +126,13 @@ function YearRow({ y, index, animate, onOpen, onTop }: { y: YearDay; index: numb
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 16 },
   sheetTitle: { fontSize: 20, lineHeight: 24, fontWeight: '700', letterSpacing: -0.4, color: C.ink },
   sheetSub: { fontSize: 13, lineHeight: 16, color: C.sub, marginTop: 4 },
   badge: { paddingVertical: 4, paddingHorizontal: 9, borderRadius: 20, backgroundColor: C.ink },
-  badgeTxt: { fontSize: 11, lineHeight: 13, fontWeight: '600', letterSpacing: 0.22, color: C.bg },
-  empty: { paddingVertical: 28, textAlign: 'center', color: C.faint, fontSize: 14 },
+  lunar: { fontSize: 12.5, lineHeight: 16, color: C.sub },
+  badgeTxt: { fontSize: 11, lineHeight: 13, fontWeight: '600', letterSpacing: 0.22, color: C.onInk },
   ev: { flexDirection: 'row', gap: 12, paddingVertical: 12, paddingHorizontal: 8, marginHorizontal: -8, borderRadius: 10, borderBottomWidth: 1, borderBottomColor: C.line },
   evCompact: { paddingVertical: 10, paddingHorizontal: 0 },
   bar: { width: 4, borderRadius: 2 },
@@ -167,7 +153,7 @@ const s = StyleSheet.create({
   yy: { fontSize: 15, lineHeight: 20, fontWeight: '600', color: C.ink },
   ago: { fontSize: 11, lineHeight: 13, color: C.faint, marginTop: 2 },
   rail: { position: 'absolute', right: -6, top: 0, bottom: 0, width: 1, backgroundColor: C.line },
-  node: { position: 'absolute', right: -10, top: 17, width: 9, height: 9, borderRadius: 4.5, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.faint },
+  node: { position: 'absolute', right: -10, top: 17, width: 9, height: 9, borderRadius: 4.5, backgroundColor: C.card, borderWidth: 1.5, borderColor: C.faint },
   evs: { flex: 1, paddingTop: 4, paddingBottom: 14, paddingLeft: 8 },
   none: { fontSize: 13, color: C.faint, paddingTop: 13, paddingBottom: 6 },
-});
+}));

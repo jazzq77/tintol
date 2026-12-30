@@ -262,6 +262,7 @@ function contentKey(e: Omit<Event, 'id'>, zone: string): string {
     repeat,
     repeat === '매주' ? (e.weekday ?? toDate(e.date).getDay()) : '',
     e.repeatCal === 'lunar' ? '음력' : '',
+    e.repeatEvery ?? '',
   ].join('\n');
 }
 

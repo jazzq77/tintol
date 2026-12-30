@@ -6,7 +6,7 @@ import { useRouter } from 'expo-router';
 import { BackHeader, HomeBar, SheetModal, StatusBar } from '@/components/components';
 import { PERSONAL_CAL_ID, calendarColor } from '@/lib/calendars';
 import { useStore } from '@/lib/store';
-import { C } from '@/lib/tokens';
+import { C, themed } from '@/lib/tokens';
 import { SharedCalendar } from '@/lib/types';
 
 export default function CalendarsScreen() {
@@ -82,7 +82,7 @@ export default function CalendarsScreen() {
                 </Pressable>
               )}
               <Pressable style={[s.btn, s.btnPrimary, !name.trim() && { opacity: 0.4 }]} disabled={!name.trim()} onPress={save}>
-                <Text style={[s.btnTxt, { color: C.white }]}>{sheet.target ? '이름 저장' : '만들기'}</Text>
+                <Text style={[s.btnTxt, { color: C.onInk }]}>{sheet.target ? '이름 저장' : '만들기'}</Text>
               </Pressable>
             </View>
           }
@@ -116,7 +116,7 @@ function Row({ name, color, meta, onPress }: { name: string; color: string; meta
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   scroll: { paddingHorizontal: 20, paddingBottom: 24 },
   title: { fontSize: 32, fontWeight: '700', color: C.ink, marginTop: 14 },
@@ -127,7 +127,7 @@ const s = StyleSheet.create({
   cardMeta: { fontSize: 13, color: C.sub, marginTop: 3 },
   edit: { fontSize: 14, fontWeight: '700', color: C.ink },
   addBtn: { height: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.ink, marginTop: 18 },
-  addTxt: { color: C.white, fontSize: 16, fontWeight: '700' },
+  addTxt: { color: C.onInk, fontSize: 16, fontWeight: '700' },
   sheetTitle: { fontSize: 20, fontWeight: '700', color: C.ink, marginTop: 4 },
   input: {
     height: 48,
@@ -142,8 +142,8 @@ const s = StyleSheet.create({
   },
   btnRow: { flexDirection: 'row', gap: 10, marginTop: 18 },
   btn: { flex: 1, height: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  btnGhost: { backgroundColor: C.white, borderWidth: 1.5, borderColor: C.line },
+  btnGhost: { backgroundColor: C.card, borderWidth: 1.5, borderColor: C.line },
   btnDel: { backgroundColor: C.dangerSoft, borderWidth: 1.5, borderColor: C.line },
   btnPrimary: { backgroundColor: C.ink },
   btnTxt: { fontSize: 16, fontWeight: '700' },
-});
+}));

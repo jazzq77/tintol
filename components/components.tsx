@@ -2,7 +2,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C } from '@/lib/tokens';
+import { C, themed } from '@/lib/tokens';
 import { Text } from './text';
 
 export const EASE = Easing.bezier(0.2, 0.8, 0.2, 1);
@@ -25,27 +25,6 @@ export function BackHeader({ label, onBack }: { label: string; onBack: () => voi
         <Text style={st.backTxt}>‹ {label}</Text>
       </Pressable>
     </View>
-  );
-}
-
-/* 선택된 항목이 보이는 위치에서 시작하는 가로 스크롤 */
-export function StripScroll({ startX, children, ...rest }: { startX: number } & React.ComponentProps<typeof ScrollView>) {
-  const ref = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const placed = useRef(false);
-  return (
-    <ScrollView
-      ref={ref}
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      onContentSizeChange={() => {
-        if (placed.current) return;
-        placed.current = true;
-        ref.current?.scrollTo({ x: Math.max(0, startX), animated: false });
-      }}
-      {...rest}
-    >
-      {children}
-    </ScrollView>
   );
 }
 
@@ -90,7 +69,7 @@ export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boo
       accessibilityLabel={label}
       aria-checked={on}
     >
-      <Animated.View style={[st.swKnob, { transform: [{ translateX: x }] }]} />
+      <Animated.View style={[st.swKnob, on && { backgroundColor: C.onInk }, { transform: [{ translateX: x }] }]} />
     </Pressable>
   );
 }
@@ -137,22 +116,22 @@ export function SheetModal({ children, footer, onClose }: { children: React.Reac
   );
 }
 
-const st = StyleSheet.create({
+const st = themed(() => StyleSheet.create({
   backHead: { paddingHorizontal: 22, paddingVertical: 14 },
   backTxt: { fontSize: 16, fontWeight: '600', color: C.ink },
   toastWrap: { position: 'absolute', left: 0, right: 0, bottom: 110, alignItems: 'center' },
   toast: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: C.ink, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10 },
-  toastTxt: { color: C.bg, fontSize: 13 },
-  toastUndo: { color: C.bg, fontSize: 13, fontWeight: '700', textDecorationLine: 'underline' },
+  toastTxt: { color: C.onInk, fontSize: 13 },
+  toastUndo: { color: C.onInk, fontSize: 13, fontWeight: '700', textDecorationLine: 'underline' },
   sw: { width: 44, height: 26, borderRadius: 13, backgroundColor: C.switchOff, padding: 3 },
-  swKnob: { width: 20, height: 20, borderRadius: 10, backgroundColor: C.white, boxShadow: '0 1px 2px rgba(0,0,0,0.18)' },
+  swKnob: { width: 20, height: 20, borderRadius: 10, backgroundColor: '#ffffff', boxShadow: '0 1px 2px rgba(0,0,0,0.18)' },
   scrim: { flex: 1, backgroundColor: C.scrim, justifyContent: 'flex-end' },
   sheet: { backgroundColor: C.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 22, paddingTop: 12 },
   grab: { width: 40, height: 5, borderRadius: 3, backgroundColor: C.line, alignSelf: 'center', marginBottom: 14 },
   radioRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 10 },
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: C.faint, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
   radioSel: { borderColor: C.ink, backgroundColor: C.ink },
-  radioInner: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.white },
+  radioInner: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.onInk },
   radioLabel: { fontSize: 15, fontWeight: '600', color: C.ink },
   radioDesc: { fontSize: 12, color: C.sub, marginTop: 2 },
-});
+}));

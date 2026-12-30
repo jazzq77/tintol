@@ -17,6 +17,7 @@ export interface EventFormValues {
   timezone: string; // IANA
   repeat: RepeatRule;
   repeatCal: 'solar' | 'lunar';
+  repeatEvery?: number; // 임의선택을 골랐을 때만 — 몇 개월마다 (1~99)
   repeatUntil?: string; // 반복 종료: 날짜
   repeatCount?: number; // 반복 종료: 횟수
   reminders: string[]; // [] = 없음
@@ -58,6 +59,7 @@ export function eventToFormValues(ev: Event, cals: SharedCalendar[], occ?: strin
     timezone: ev.timezone,
     repeat: ev.repeat === '매주 월요일' ? '매주' : ev.repeat,
     repeatCal: isLunar(ev) ? 'lunar' : 'solar',
+    repeatEvery: ev.repeat === '매월' ? ev.repeatEvery : undefined,
     repeatUntil: ev.repeatCount ? undefined : ev.repeatUntil,
     repeatCount: ev.repeatCount,
     reminders: ev.reminder === '없음' ? [] : ev.reminder.split(', '),
@@ -80,6 +82,7 @@ export function formToEventFields(v: EventFormValues): Omit<Event, 'id'> {
     timezone: v.timezone,
     repeat: v.repeat,
     repeatCal: isLunar(v) ? 'lunar' : undefined,
+    repeatEvery: v.repeat === '매월' && (v.repeatEvery ?? 1) > 1 ? v.repeatEvery : undefined,
     weekday: v.repeat === '매주' ? toDate(v.date).getDay() : undefined,
     repeatUntil: repeating ? v.repeatUntil : undefined,
     repeatCount: repeating ? v.repeatCount : undefined,

@@ -8,7 +8,7 @@ import { todayISO } from '@/lib/date';
 import { convertEvents, planImport } from '@/lib/google-import';
 import { CAN_READ_PHONE, SourceCalendar, pickGoogleFile, readPhoneCalendars, requestAccess } from '@/lib/google-source';
 import { useStore } from '@/lib/store';
-import { C } from '@/lib/tokens';
+import { C, themed } from '@/lib/tokens';
 
 type Notice = { title: string; text: string; action?: { label: string; run: () => void } };
 
@@ -153,7 +153,7 @@ export default function GoogleImportScreen() {
                 </Text>
                 <View style={s.btns}>
                   <Pressable style={s.primary} disabled={busy} onPress={fromPhone} accessibilityRole="button">
-                    {busy ? <ActivityIndicator color={C.white} /> : <Text style={s.primaryTxt}>이 폰의 구글 일정 가져오기</Text>}
+                    {busy ? <ActivityIndicator color={C.onInk} /> : <Text style={s.primaryTxt}>이 폰의 구글 일정 가져오기</Text>}
                   </Pressable>
                 </View>
               </>
@@ -178,7 +178,7 @@ export default function GoogleImportScreen() {
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   scroll: { paddingBottom: 24 },
   title: { fontSize: 30, fontWeight: '700', letterSpacing: -0.9, color: C.ink, paddingHorizontal: 22, paddingTop: 4 },
@@ -192,8 +192,8 @@ const s = StyleSheet.create({
   note: { fontSize: 13, color: C.sub, lineHeight: 19, paddingHorizontal: 22, marginTop: 14 },
   btns: { gap: 10, paddingHorizontal: 20, marginTop: 16 },
   primary: { height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: C.ink },
-  primaryTxt: { color: C.white, fontSize: 16, fontWeight: '700' },
+  primaryTxt: { color: C.onInk, fontSize: 16, fontWeight: '700' },
   off: { opacity: 0.4 },
   ghost: { height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: C.soft },
   ghostTxt: { color: C.sub, fontSize: 16, fontWeight: '700' },
-});
+}));

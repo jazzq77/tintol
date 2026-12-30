@@ -7,7 +7,7 @@ import { DayEvent, eventsOn } from '@/lib/day-events';
 import { lunarFull, lunarTag } from '@/lib/lunar';
 import { useStore } from '@/lib/store';
 import { Block, duration, firstHour, isStrip, layoutBars, layoutBlocks, toMin } from '@/lib/time-blocks';
-import { C, EVENT_COLORS, EVENT_SOFT, WEEKEND_COLOR } from '@/lib/tokens';
+import { C, EVENT_COLORS, EVENT_SOFT, WEEKEND_COLOR, themed } from '@/lib/tokens';
 import { Event } from '@/lib/types';
 import { Text, keepWords } from './text';
 
@@ -99,7 +99,7 @@ function WeekStrip({ week, today, selected, onSelect, gutter }: { week: string[]
           >
             <Text style={[s.sdWd, WEEKEND_COLOR[i]]}>{WEEKDAYS[i]}</Text>
             <View key={isToday ? 'today' : 'day'} style={[s.num, { marginTop: 3 }, isToday && s.numToday]}>
-              <Text style={[s.sdNum, WEEKEND_COLOR[i], isToday && { color: C.bg }]}>{Number(iso.slice(8))}</Text>
+              <Text style={[s.sdNum, WEEKEND_COLOR[i], isToday && { color: C.onInk }]}>{Number(iso.slice(8))}</Text>
             </View>
             <Text mono style={[s.lunar, { marginTop: 2 }]}>
               {lunarTag(iso)}
@@ -287,7 +287,7 @@ export function DayView({ events, today, nowMin, selected, onSelect, onOpen }: V
                   <View style={[s.big, { backgroundColor: EVENT_SOFT[c], borderLeftColor: EVENT_COLORS[c] }]}>
                     <Text style={s.bigTitle} numberOfLines={2}>
                       {e.title}
-                      {e.repeat !== '없음' && <Text style={{ fontSize: 13, fontWeight: '600', color: 'rgba(29,28,26,0.5)' }}> ↻</Text>}
+                      {e.repeat !== '없음' && <Text style={{ fontSize: 13, fontWeight: '600', color: C.sub }}> ↻</Text>}
                     </Text>
                     <Text style={s.bigMeta} numberOfLines={1}>
                       <Text mono style={s.bigMeta}>
@@ -313,14 +313,14 @@ export function DayView({ events, today, nowMin, selected, onSelect, onOpen }: V
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   row: { flexDirection: 'row' },
   grid: { paddingHorizontal: 14 },
   dow: { flex: 1, textAlign: 'center', fontSize: 11, lineHeight: 13, fontWeight: '600', color: C.faint, paddingBottom: 8 },
   day: { flex: 1, height: 56, alignItems: 'center', paddingTop: 4, borderRadius: 14 },
   num: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   numToday: { backgroundColor: C.ink },
-  numTodayTxt: { color: C.bg, fontWeight: '700' },
+  numTodayTxt: { color: C.onInk, fontWeight: '700' },
   dayTxt: { fontSize: 15, fontWeight: '500', color: C.ink },
   lunar: { fontSize: 8.5, lineHeight: 10, height: 10, letterSpacing: -0.17, fontWeight: '500', color: C.faint },
   dots: { flexDirection: 'row', gap: 3, marginTop: 3, height: 5 },
@@ -338,8 +338,8 @@ const s = StyleSheet.create({
   adbarTxt: { fontSize: 9.5, lineHeight: 12, fontWeight: '600', color: C.ink },
   adbig: { minHeight: 28, borderRadius: 7, borderLeftWidth: 3, paddingVertical: 6, paddingHorizontal: 9 },
   adbigTxt: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: C.ink },
-  adbigTime: { fontSize: 10, color: 'rgba(29,28,26,0.6)' },
-  adbigPlace: { fontSize: 12, color: 'rgba(29,28,26,0.65)' },
+  adbigTime: { fontSize: 10, color: C.sub },
+  adbigPlace: { fontSize: 12, color: C.sub },
   tg: { marginTop: 8, marginLeft: 8, marginRight: 12, borderTopWidth: 1, borderTopColor: C.line },
   hr: { position: 'absolute', left: 0, right: 0, height: 1, marginTop: 0, backgroundColor: C.line },
   hl: { position: 'absolute', left: 0, textAlign: 'right', fontSize: 9.5, lineHeight: 12, color: C.faint, backgroundColor: C.bg, paddingRight: 3 },
@@ -359,4 +359,4 @@ const s = StyleSheet.create({
   bigTitle: { fontSize: 13, lineHeight: 15, fontWeight: '600', color: C.ink },
   bigMeta: { fontSize: 11.5, lineHeight: 14, fontWeight: '500', color: C.sub, marginTop: 2 },
   bigMemo: { fontSize: 11.5, lineHeight: 13.5, color: C.sub, marginTop: 3 },
-});
+}));

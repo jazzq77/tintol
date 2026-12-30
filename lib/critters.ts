@@ -70,3 +70,14 @@ export async function takeGreeting(id: string): Promise<boolean> {
     return false;
   }
 }
+
+// 가끔 건네는 한마디 — 밤 9시부터 새벽 5시 전까지는 잠자리 인사만
+const DAY_WORDS = ['안녕', '반가워', '좋은일 있을거야', '행복해', '사랑해', '잘 될거야'];
+const NIGHT_WORDS = ['내꿈꿔', '잘자', '널 사랑해'];
+export function whisperAt(now: Date, last?: string, pick = Math.random()): string {
+  const h = now.getHours();
+  const words = (h >= 21 || h < 5 ? NIGHT_WORDS : DAY_WORDS).filter((w) => w !== last); // 같은 말을 잇달아 하지 않는다
+  return words[Math.floor(pick * words.length)];
+}
+// 다음 한마디까지 기다리는 시간(ms). 화면을 연 뒤 첫 한마디는 조금 일찍 건넨다
+export const whisperDelay = (first: boolean, pick = Math.random()): number => (first ? 12000 + pick * 13000 : 45000 + pick * 55000);

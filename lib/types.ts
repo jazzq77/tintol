@@ -38,6 +38,7 @@ export interface Event {
   weekday?: number; // repeat='매주'일 때 요일 (0=일 … 6=토)
   repeatUntil?: string; // 반복 종료 조건 (YYYY-MM-DD, 없으면 종료 없음)
   repeatCal?: 'solar' | 'lunar'; // 매월·매년 반복의 달력 기준 (없으면 양력)
+  repeatEvery?: number; // 임의선택 — repeat='매월'을 몇 개월마다로 넓힌다 (2~99, 없으면 1)
   repeatCount?: number; // 횟수로 끝나는 반복의 전체 횟수 — 실제 종료일은 repeatUntil에 함께 저장
   color?: number; // 색상 번호 0~3 (없으면 캘린더에서 정함)
   exDates?: string[]; // 반복 시리즈에서 제외된 회차 날짜 (SCR-22 '이번만' 삭제·분리 — iCalendar EXDATE 방식)

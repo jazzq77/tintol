@@ -6,7 +6,7 @@ import { BriefItem, Briefing } from '@/lib/briefing';
 import { DayEvent } from '@/lib/day-events';
 import { dayLabel } from '@/lib/date';
 import { useStore } from '@/lib/store';
-import { C, EVENT_COLORS } from '@/lib/tokens';
+import { C, EVENT_COLORS, themed } from '@/lib/tokens';
 import { EASE } from './components';
 import { Text, keepWords } from './text';
 
@@ -84,9 +84,9 @@ function Row({ item, onPress }: { item: BriefItem; onPress: () => void }) {
   );
 }
 
-const s = StyleSheet.create({
-  bubble: { position: 'absolute', left: 16, right: 16, backgroundColor: C.white, borderRadius: 20, boxShadow: '0 12px 32px rgba(0,0,0,0.18)' },
-  tail: { position: 'absolute', top: -6, width: 14, height: 14, borderRadius: 3, backgroundColor: C.white, transform: [{ rotate: '45deg' }] },
+const s = themed(() => StyleSheet.create({
+  bubble: { position: 'absolute', left: 16, right: 16, backgroundColor: C.card, borderRadius: 20, boxShadow: '0 12px 32px rgba(0,0,0,0.18)' },
+  tail: { position: 'absolute', top: -6, width: 14, height: 14, borderRadius: 3, backgroundColor: C.card, transform: [{ rotate: '45deg' }] },
   inner: { paddingVertical: 18, paddingHorizontal: 18 },
   title: { fontSize: 17, fontWeight: '700', color: C.ink },
   date: { fontSize: 12, color: C.sub, marginTop: 3, marginBottom: 6 },
@@ -97,4 +97,4 @@ const s = StyleSheet.create({
   meta: { fontSize: 12, color: C.sub, marginTop: 2 },
   when: { fontSize: 13, fontWeight: '600', color: C.sub },
   nextLabel: { fontSize: 12, fontWeight: '600', color: C.faint, marginTop: 8 },
-});
+}));

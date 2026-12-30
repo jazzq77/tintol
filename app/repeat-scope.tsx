@@ -7,7 +7,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/text';
 import { BottomSheet, RadioOption } from '@/components/components';
 import { useStore } from '@/lib/store';
-import { C } from '@/lib/tokens';
+import { C, themed } from '@/lib/tokens';
 import { repeatLabel } from '@/lib/repeat';
 import { Event, RepeatScope } from '@/lib/types';
 import { fieldDate, toDate } from '@/lib/date';
@@ -32,7 +32,7 @@ export default function RepeatScopeScreen() {
     if (intent === 'save' && event && fields) {
       const patch = JSON.parse(fields) as Omit<Event, 'id'>;
       // JSON에서 빠진 항목(비운 장소·메모, 없앤 종료 조건)도 지워지도록 명시한다
-      const cleared = { location: undefined, memo: undefined, weekday: undefined, repeatCal: undefined, repeatUntil: undefined, repeatCount: undefined };
+      const cleared = { location: undefined, memo: undefined, weekday: undefined, repeatCal: undefined, repeatEvery: undefined, repeatUntil: undefined, repeatCount: undefined };
       store.setDate(patch.date);
       store.updateEvent(event.id, { ...cleared, ...patch }, scope, occ);
       router.dismissTo('/');
@@ -104,7 +104,7 @@ export default function RepeatScopeScreen() {
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   fill: { flex: 1, backgroundColor: 'transparent' },
   sheetTitle: { fontSize: 20, fontWeight: '700', color: C.ink, marginTop: 4 },
   sheetBody: { fontSize: 14, color: C.sub, marginTop: 8, lineHeight: 20 },
@@ -130,5 +130,5 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: C.ink,
   },
-  btnApplyTxt: { color: C.white, fontSize: 16, fontWeight: '700' },
-});
+  btnApplyTxt: { color: C.onInk, fontSize: 16, fontWeight: '700' },
+}));

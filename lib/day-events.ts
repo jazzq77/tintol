@@ -33,13 +33,17 @@ export interface YearDay {
 
 export const DECADE = 10;
 
-// 올해부터 9년 전까지, 해마다 같은 월·일의 일정 (최근 해가 먼저)
-export function decadeOf(events: Event[], iso: string): YearDay[] {
+const agoLabel = (n: number) => (n === 0 ? '올해' : n > 0 ? `${n}년 전` : `${-n}년 뒤`);
+
+// 해마다 같은 월·일의 일정 10년치 (최근 해가 먼저). 고른 날이 최근 10년 안이면 올해까지, 더 먼 날이면 그 해까지
+export function decadeOf(events: Event[], iso: string, today = iso): YearDay[] {
   const [y, m, d] = iso.split('-').map(Number);
+  const now = Number(today.slice(0, 4));
+  const top = y > now || y <= now - DECADE ? y : now;
   return Array.from({ length: DECADE }, (_, i) => {
-    const year = y - i;
+    const year = top - i;
     const exists = new Date(year, m, 0).getDate() >= d;
     const day = exists ? `${year}-${pad2(m)}-${pad2(d)}` : null;
-    return { year, iso: day, label: i === 0 ? '올해' : `${i}년 전`, events: day ? eventsOn(events, day) : [] };
+    return { year, iso: day, label: agoLabel(now - year), events: day ? eventsOn(events, day) : [] };
   });
 }

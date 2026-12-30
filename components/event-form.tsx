@@ -1,22 +1,24 @@
 // 새 약속 · 약속 수정 창 — 치수와 문구는 디자인 원본 TinTol.html을 그대로 따른다
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, TextInput as RNTextInput, View, useWindowDimensions } from 'react-native';
+import { Animated, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, TextInput as RNTextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { calendarLabel, PERSONAL_CAL_ID } from '@/lib/calendars';
 import { WEEKDAYS, shiftISO, toDate } from '@/lib/date';
 import { DEFAULT_TZ, EventFormValues, applyPatch, formToEventFields } from '@/lib/form-values';
 import { lunarOf } from '@/lib/lunar';
 import { isLunar, nextOccurrence, nthOccurrence } from '@/lib/repeat-ops';
+import { MAX_EVERY } from '@/lib/repeat';
 import { useStore } from '@/lib/store';
 import { tzLabel } from '@/lib/timezones';
-import { C, COLOR_NAMES, EVENT_COLORS } from '@/lib/tokens';
+import { C, COLOR_NAMES, EVENT_COLORS, themed } from '@/lib/tokens';
 import { Event, RepeatRule } from '@/lib/types';
 import { EASE, Toggle } from './components';
-import { DateSheet, ReminderSheet, TimeSheet, TzSheet, timeLabel } from './pickers';
+import { DateSheet, ReminderSheet, TzSheet, timeLabel } from './pickers';
 import { Text, TextInput } from './text';
+import { TimeWheel } from './time-wheel';
 
 const MEMO_MAX = 200;
-type Picker = 'startDate' | 'startTime' | 'endDate' | 'endTime' | 'until' | 'reminder' | 'tz' | null;
+type Picker = 'startDate' | 'endDate' | 'until' | 'reminder' | 'tz' | null;
 
 /* 아래에서 올라오는 창 */
 function FormSheet({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
@@ -72,9 +74,9 @@ const ClockIcon = () => (
   </View>
 );
 
-function PickBox({ text, icon, label, disabled, onPress, style }: { text: string; icon: React.ReactNode; label: string; disabled?: boolean; onPress: () => void; style?: object }) {
+function PickBox({ text, icon, label, disabled, on, onPress, style }: { on?: boolean; text: string; icon: React.ReactNode; label: string; disabled?: boolean; onPress: () => void; style?: object }) {
   return (
-    <Pressable style={[f.input, f.pick, disabled && f.disabled, style]} disabled={disabled} onPress={onPress} accessibilityLabel={`${label} ${text}`}>
+    <Pressable style={[f.input, f.pick, disabled && f.disabled, on && { borderColor: C.ink }, style]} disabled={disabled} onPress={onPress} accessibilityLabel={`${label} ${text}`}>
       <Text style={f.pickTxt} numberOfLines={1}>
         {text}
       </Text>
@@ -93,7 +95,7 @@ function Chip({ text, on, small, accent, label, onPress }: { text: string; on: b
       accessibilityLabel={label ?? text}
       aria-selected={on}
     >
-      <Text style={[f.chipTxt, small && { fontSize: 12 }, on && { color: C.bg }]}>{text}</Text>
+      <Text style={[f.chipTxt, small && { fontSize: 12 }, on && { color: accent ? C.onAccent : C.onInk }]}>{text}</Text>
     </Pressable>
   );
 }
@@ -111,6 +113,7 @@ function RepeatNote({ v, passed }: { v: EventFormValues; passed: number }) {
   const d = toDate(v.date);
   const l = lunarOf(v.date);
   const lunar = isLunar(v) && l;
+  const often = v.repeat === '매월' && (v.repeatEvery ?? 1) > 1 ? `${v.repeatEvery}개월마다` : v.repeat;
   const next: string[] = [];
   for (let cur = nextOccurrence(ev, v.date); cur && next.length < 3; cur = nextOccurrence(ev, cur)) next.push(cur);
   const last = v.repeatCount ? nthOccurrence(ev, Math.max(0, v.repeatCount - 1 - passed)) : null;
@@ -118,11 +121,11 @@ function RepeatNote({ v, passed }: { v: EventFormValues; passed: number }) {
     <Text style={f.note}>
       {v.repeat === '매일' && '매일 반복.'}
       {v.repeat === '매주' && `매주 ${WEEKDAYS[d.getDay()]}요일 반복.`}
-      {v.repeat === '매월' && !lunar && `매월 ${d.getDate()}일 반복.`}
+      {v.repeat === '매월' && !lunar && `${often} ${d.getDate()}일 반복.`}
       {v.repeat === '매년' && !lunar && `매년 ${d.getMonth() + 1}월 ${d.getDate()}일 반복.`}
       {lunar && (
         <>
-          {v.repeat} <Text style={f.noteLunar}>음력 {v.repeat === '매년' ? `${lunar.m}월 ` : ''}{lunar.d}일</Text> 반복.{'\n'}음력 기준이라 양력 날짜는 <Text style={f.noteB}>{v.repeat === '매년' ? '해마다' : '달마다'} 달라져요</Text>.
+          {often} <Text style={f.noteLunar}>음력 {v.repeat === '매년' ? `${lunar.m}월 ` : ''}{lunar.d}일</Text> 반복.{'\n'}음력 기준이라 양력 날짜는 <Text style={f.noteB}>{v.repeat === '매년' ? '해마다' : '달마다'} 달라져요</Text>.
         </>
       )}
       {next.length > 0 && (
@@ -163,6 +166,32 @@ export function EventForm({
   const [picker, setPicker] = useState<Picker>(null);
   const [missing, setMissing] = useState(false); // 제목 없이 저장을 눌렀을 때
   const [countTxt, setCountTxt] = useState(String(initial.repeatCount ?? 10));
+  const [everyTxt, setEveryTxt] = useState(String(initial.repeatEvery ?? 2));
+  const [wheel, setWheel] = useState<'start' | 'end' | null>(null); // 펼쳐 둔 시간 고르기
+  const spinning = useRef<Partial<EventFormValues> | null>(null); // 아직 굴러가는 중인 시각
+  const spin = (which: 'start' | 'end') => {
+    Keyboard.dismiss();
+    setWheel((w) => (w === which ? null : which));
+  };
+  const timeWheel = (which: 'start' | 'end') =>
+    wheel === which &&
+    !v.allDay && (
+      <TimeWheel
+        label={which === 'start' ? '시작' : '종료'}
+        value={v[which]}
+        onSpin={(t) => (spinning.current = { [which]: t })}
+        onChange={(t) => {
+          spinning.current = null;
+          patch({ [which]: t });
+        }}
+      />
+    );
+  const current = () => (spinning.current ? applyPatch(v, spinning.current) : v);
+  const setEvery = (n: number) => {
+    const every = Math.min(MAX_EVERY, Math.max(1, n));
+    setEveryTxt(String(every));
+    patch({ repeat: '매월', repeatEvery: every });
+  };
   const close = () => setPicker(null);
   const titleRef = useRef<React.ComponentRef<typeof RNTextInput>>(null);
   const isNew = !onDelete;
@@ -178,21 +207,21 @@ export function EventForm({
   const repeating = v.repeat !== '없음';
   const endMode = v.repeatCount ? 'count' : v.repeatUntil ? 'date' : 'none';
   const memoMax = Math.max(MEMO_MAX, initial.memo.length);
-  const samePattern = v.repeat === initial.repeat && isLunar(v) === isLunar(initial);
+  const samePattern = v.repeat === initial.repeat && (v.repeatEvery ?? 1) === (initial.repeatEvery ?? 1) && isLunar(v) === isLunar(initial);
 
   const save = () => {
     if (!v.title.trim()) {
       setMissing(true);
       return;
     }
-    onSave(v);
+    onSave(current());
   };
 
   return (
-    <FormSheet onClose={() => onClose(v)}>
+    <FormSheet onClose={() => onClose(current())}>
       <View style={f.head}>
         <Text style={f.heading}>{heading}</Text>
-        <Pressable style={f.x} onPress={() => onClose(v)} hitSlop={8} accessibilityLabel="창 닫기">
+        <Pressable style={f.x} onPress={() => onClose(current())} hitSlop={8} accessibilityLabel="창 닫기">
           <Text style={f.xTxt}>×</Text>
         </Pressable>
       </View>
@@ -210,14 +239,16 @@ export function EventForm({
       <Field label="시작">
         <View style={f.dt}>
           <PickBox label="시작 날짜" text={dateBox(v.date)} icon={<CalendarIcon />} onPress={() => setPicker('startDate')} style={{ flex: 1.35 }} />
-          <PickBox label="시작 시간" text={timeLabel(v.start)} icon={<ClockIcon />} disabled={v.allDay} onPress={() => setPicker('startTime')} style={{ flex: 1 }} />
+          <PickBox label="시작 시간" text={timeLabel(v.start)} icon={<ClockIcon />} disabled={v.allDay} on={wheel === 'start'} onPress={() => spin('start')} style={{ flex: 1 }} />
         </View>
+        {timeWheel('start')}
       </Field>
       <Field label="종료">
         <View style={f.dt}>
           <PickBox label="종료 날짜" text={dateBox(v.endDate)} icon={<CalendarIcon />} onPress={() => setPicker('endDate')} style={{ flex: 1.35 }} />
-          <PickBox label="종료 시간" text={timeLabel(v.end)} icon={<ClockIcon />} disabled={v.allDay} onPress={() => setPicker('endTime')} style={{ flex: 1 }} />
+          <PickBox label="종료 시간" text={timeLabel(v.end)} icon={<ClockIcon />} disabled={v.allDay} on={wheel === 'end'} onPress={() => spin('end')} style={{ flex: 1 }} />
         </View>
+        {timeWheel('end')}
       </Field>
       {initial.timezone !== DEFAULT_TZ && (
         <Field label="시간대">
@@ -230,9 +261,36 @@ export function EventForm({
           <Text style={f.repLabel}>반복 주기</Text>
           <View style={f.chips}>
             {FREQ.map((r) => (
-              <Chip key={r} text={r} label={`반복 ${r}`} on={v.repeat === r} onPress={() => patch(r === '없음' ? { repeat: r, repeatUntil: undefined, repeatCount: undefined } : { repeat: r })} />
+              <Chip key={r} text={r} label={`반복 ${r}`} on={v.repeat === r && !v.repeatEvery} onPress={() => patch({ repeat: r, repeatEvery: undefined, ...(r === '없음' && { repeatUntil: undefined, repeatCount: undefined }) })} />
             ))}
+            <Chip text="임의선택" label="반복 임의선택" on={!!v.repeatEvery} onPress={() => setEvery(Number(everyTxt) || 2)} />
           </View>
+          {!!v.repeatEvery && (
+            <View style={f.countRow}>
+              <Pressable style={f.stepBtn} onPress={() => setEvery(v.repeatEvery! - 1)} hitSlop={6} accessibilityLabel="한 달 줄이기">
+                <Text style={f.stepTxt}>−</Text>
+              </Pressable>
+              <TextInput
+                mono
+                style={f.countInput}
+                value={everyTxt}
+                keyboardType="number-pad"
+                maxLength={2}
+                selectTextOnFocus
+                onChangeText={(x) => {
+                  const digits = x.replace(/\D/g, '');
+                  if (Number(digits) >= 1) setEvery(Number(digits));
+                  else setEveryTxt('');
+                }}
+                onBlur={() => setEveryTxt(String(v.repeatEvery ?? 2))}
+                accessibilityLabel="반복 개월 수"
+              />
+              <Pressable style={f.stepBtn} onPress={() => setEvery(v.repeatEvery! + 1)} hitSlop={6} accessibilityLabel="한 달 늘리기">
+                <Text style={f.stepTxt}>+</Text>
+              </Pressable>
+              <Text style={f.countTxt}>개월마다 (최대 {MAX_EVERY})</Text>
+            </View>
+          )}
           <Text style={f.repLabel}>달력 기준</Text>
           <View style={f.chips}>
             <Chip small text="양력 반복" on={v.repeatCal === 'solar'} onPress={() => patch({ repeatCal: 'solar' })} />
@@ -311,10 +369,10 @@ export function EventForm({
       </Field>
 
       <View style={f.actions}>
-        <Pressable style={({ pressed }) => [f.cancel, pressed && { backgroundColor: C.line }]} onPress={() => onClose(v)}>
+        <Pressable style={({ pressed }) => [f.cancel, pressed && { backgroundColor: C.line }]} onPress={() => onClose(current())}>
           <Text style={f.cancelTxt}>취소</Text>
         </Pressable>
-        <Pressable style={({ pressed }) => [f.save, pressed && { backgroundColor: '#33312d' }]} onPress={save}>
+        <Pressable style={({ pressed }) => [f.save, pressed && { backgroundColor: C.inkPress }]} onPress={save}>
           <Text style={f.saveTxt}>저장</Text>
         </Pressable>
       </View>
@@ -327,15 +385,13 @@ export function EventForm({
       {picker === 'startDate' && <DateSheet title="시작 날짜" value={v.date} onApply={(date) => pick({ date })} onClose={close} />}
       {picker === 'endDate' && <DateSheet title="종료 날짜" value={v.endDate} onApply={(endDate) => pick({ endDate })} onClose={close} />}
       {picker === 'until' && <DateSheet title="반복 종료일" value={v.repeatUntil ?? v.date} onApply={(d) => pick({ repeatUntil: d < v.date ? v.date : d })} onClose={close} />}
-      {picker === 'startTime' && <TimeSheet title="시작 시간" value={v.start} onApply={(start) => pick({ start })} onClose={close} />}
-      {picker === 'endTime' && <TimeSheet title="종료 시간" value={v.end} onApply={(end) => pick({ end })} onClose={close} />}
       {picker === 'reminder' && <ReminderSheet value={v.reminders} onApply={(reminders) => pick({ reminders })} onClose={close} />}
       {picker === 'tz' && <TzSheet value={v.timezone} onApply={(timezone) => pick({ timezone })} onClose={close} />}
     </FormSheet>
   );
 }
 
-const f = StyleSheet.create({
+const f = themed(() => StyleSheet.create({
   root: { flex: 1, justifyContent: 'flex-end' },
   panel: { backgroundColor: C.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: 'hidden' },
   grab: { width: 40, height: 5, borderRadius: 3, backgroundColor: C.line, alignSelf: 'center', marginBottom: 14 },
@@ -348,11 +404,11 @@ const f = StyleSheet.create({
   label: { fontSize: 12, lineHeight: 14, fontWeight: '600', color: C.sub },
   count: { fontSize: 11, lineHeight: 14, color: C.faint },
   error: { fontSize: 12, color: C.danger, marginTop: 6 },
-  input: { height: 44, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 14, paddingVertical: 0, fontSize: 15, color: C.ink },
+  input: { height: 44, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, paddingHorizontal: 14, paddingVertical: 0, fontSize: 15, color: C.ink },
   memo: { height: 88, paddingTop: 11, paddingBottom: 11, lineHeight: 22 },
   pick: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   pickTxt: { flexShrink: 1, fontSize: 15, color: C.ink },
-  disabled: { opacity: 0.38, backgroundColor: '#f4f2ee' },
+  disabled: { opacity: 0.38, backgroundColor: C.box },
   mini: { height: 38, borderRadius: 10, paddingHorizontal: 12 },
   caret: { fontSize: 15, color: C.ink },
   switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2, marginBottom: 11 },
@@ -361,7 +417,7 @@ const f = StyleSheet.create({
   repBox: { backgroundColor: C.box, borderRadius: 12, padding: 12, gap: 10 },
   repLabel: { fontSize: 11, lineHeight: 13, fontWeight: '600', color: C.faint },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: { height: 32, paddingHorizontal: 13, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
+  chip: { height: 32, paddingHorizontal: 13, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
   chipSm: { height: 29, paddingHorizontal: 11 },
   chipTxt: { fontSize: 13, fontWeight: '600', color: C.sub },
   calHint: { fontSize: 10.5, lineHeight: 16, color: C.faint, marginTop: -4 },
@@ -369,7 +425,9 @@ const f = StyleSheet.create({
   noteB: { fontSize: 11.5, fontWeight: '600', color: C.ink },
   noteLunar: { fontSize: 11.5, fontWeight: '600', color: C.accent },
   countRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  countInput: { width: 72, height: 38, borderRadius: 10, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, textAlign: 'center', fontSize: 14, color: C.ink, paddingVertical: 0 },
+  countInput: { width: 72, height: 38, borderRadius: 10, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, textAlign: 'center', fontSize: 14, color: C.ink, paddingVertical: 0 },
+  stepBtn: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
+  stepTxt: { fontSize: 18, lineHeight: 22, fontWeight: '600', color: C.ink },
   countTxt: { fontSize: 13, color: C.sub },
   colors: { flexDirection: 'row', gap: 10 },
   swatch: { width: 30, height: 30, borderRadius: 15 },
@@ -378,16 +436,16 @@ const f = StyleSheet.create({
   cancel: { flex: 1, height: 52, borderRadius: 14, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   cancelTxt: { fontSize: 16, fontWeight: '600', color: C.sub },
   save: { flex: 1.8, height: 52, borderRadius: 14, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
-  saveTxt: { fontSize: 16, fontWeight: '600', color: C.bg },
+  saveTxt: { fontSize: 16, fontWeight: '600', color: C.onInk },
   del: { height: 46, borderRadius: 14, marginTop: 8, alignItems: 'center', justifyContent: 'center' },
   delTxt: { fontSize: 14, fontWeight: '600', color: C.danger },
-});
+}));
 
-const i = StyleSheet.create({
+const i = themed(() => StyleSheet.create({
   cal: { width: 13, height: 13, borderWidth: 1.5, borderColor: C.ink, borderRadius: 1.5 },
   calTop: { height: 2.5, backgroundColor: C.ink },
   clock: { width: 14, height: 14, borderRadius: 7, borderWidth: 1.4, borderColor: C.ink },
   hand1: { position: 'absolute', left: 4.9, top: 2.2, width: 1.3, height: 4, backgroundColor: C.ink },
   hand2: { position: 'absolute', left: 4.9, top: 5, width: 3.4, height: 1.3, backgroundColor: C.ink },
   chev: { width: 7, height: 7, borderRightWidth: 1.8, borderBottomWidth: 1.8, borderColor: C.ink, transform: [{ rotate: '45deg' }], marginTop: -4 },
-});
+}));

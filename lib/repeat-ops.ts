@@ -34,6 +34,24 @@ export function isLunar(ev: Pick<Event, 'repeat' | 'repeatCal'>): boolean {
   return ev.repeatCal === 'lunar' && (ev.repeat === '매월' || ev.repeat === '매년');
 }
 
+// 몇 개월마다 반복하는지 (임의선택이 아니면 1)
+const everyOf = (ev: Pick<Event, 'repeat' | 'repeatEvery'>) => (ev.repeat === '매월' ? ev.repeatEvery ?? 1 : 1);
+const solarMonth = (iso: string) => Number(iso.slice(0, 4)) * 12 + Number(iso.slice(5, 7)) - 1;
+
+// 몇 개월마다 반복의 n번째 간격에 해당하는 날짜. 31일처럼 그 달에 없는 날은 말일로 맞춘다
+function everyNth(ev: Event, n: number): string | null {
+  const step = n * everyOf(ev);
+  if (isLunar(ev)) {
+    const b = lunarOf(ev.date);
+    if (!b) return null;
+    const at = b.y * 12 + b.m - 1 + step;
+    return n === 0 ? ev.date : solarOf(Math.floor(at / 12), (at % 12) + 1, b.d);
+  }
+  const at = solarMonth(ev.date) + step;
+  const last = new Date(Math.floor(at / 12), (at % 12) + 1, 0).getDate();
+  return `${Math.floor(at / 12)}-${pad((at % 12) + 1)}-${pad(Math.min(Number(ev.date.slice(8)), last))}`;
+}
+
 // 음력 반복 회차인지 — 매년은 평달만, 30일이 없는 작은달은 그믐(29일)으로 본다
 function isLunarOccurrence(ev: Event, iso: string): boolean {
   if (iso === ev.date) return true;
@@ -48,6 +66,16 @@ function isLunarOccurrence(ev: Event, iso: string): boolean {
 // 매월 31일·2월 29일처럼 없는 날짜는 건너뛴다 (윤년 간격 최대 8년까지 탐색)
 export function nextOccurrence(ev: Event, afterISO: string): string | null {
   if (ev.repeat === '없음') return ev.date > afterISO ? ev.date : null;
+  if (everyOf(ev) > 1) {
+    if (afterISO < ev.date) afterISO = shiftISO(ev.date, -1);
+    const start = Math.max(0, Math.floor((solarMonth(afterISO) - solarMonth(ev.date)) / everyOf(ev)) - 1);
+    for (let n = start; n < start + 60; n++) {
+      const iso = everyNth(ev, n);
+      if (!iso || (ev.repeatUntil && iso > ev.repeatUntil)) return null;
+      if (iso > afterISO && isOccurrenceOn(ev, iso)) return iso;
+    }
+    return null;
+  }
   if (ev.repeat === '매년' && isLunar(ev)) {
     if (afterISO < ev.date && isOccurrenceOn(ev, ev.date)) return ev.date;
     const base = lunarOf(ev.date);
@@ -86,6 +114,13 @@ export function isOccurrenceOn(ev: Event, iso: string): boolean {
   if ((ev.exDates ?? []).includes(iso)) return false; // 이번만 삭제·분리로 제외된 회차
   if (iso < ev.date) return false; // 시작 회차 이전
   if (ev.repeatUntil && iso > ev.repeatUntil) return false; // 종료 조건 이후
+  const every = everyOf(ev);
+  if (every > 1) {
+    const base = isLunar(ev) ? lunarOf(ev.date) : null;
+    const at = base && lunarOf(iso);
+    const months = at && base ? (at.y - base.y) * 12 + at.m - base.m : solarMonth(iso) - solarMonth(ev.date);
+    return months % every === 0 && everyNth(ev, months / every) === iso;
+  }
   if (isLunar(ev)) return isLunarOccurrence(ev, iso);
   const d = new Date(`${iso}T00:00:00`);
   const base = new Date(`${ev.date}T00:00:00`);
@@ -137,7 +172,7 @@ export function occurrenceIndex(ev: Event, iso: string): number {
 
 // 횟수로 끝나는 반복이면 마지막 회차 날짜를 종료일로 채운다 — 조회·알림은 repeatUntil만 보면 된다
 export function withCountEnd<T extends Event>(ev: T): T {
-  if (ev.repeat === '없음') return { ...ev, repeatCal: undefined, repeatCount: undefined, repeatUntil: undefined };
+  if (ev.repeat === '없음') return { ...ev, repeatCal: undefined, repeatEvery: undefined, repeatCount: undefined, repeatUntil: undefined };
   if (!ev.repeatCount) return ev;
   return { ...ev, repeatUntil: nthOccurrence(ev, ev.repeatCount - 1) ?? undefined };
 }
@@ -183,6 +218,7 @@ export function applyUpdate(orig: Event, patch: Partial<Omit<Event, 'id'>>, scop
         weekday: undefined,
         repeatUntil: undefined,
         repeatCal: undefined,
+        repeatEvery: undefined,
         repeatCount: undefined,
         exDates: undefined,
         id: newId ?? `e-${Date.now()}-one`,
@@ -193,7 +229,7 @@ export function applyUpdate(orig: Event, patch: Partial<Omit<Event, 'id'>>, scop
   const shifted = (list?: string[]) => (list && delta !== 0 ? list.map((d) => shiftISO(d, delta)) : list);
   if (scope === 'THIS_AND_AFTER' && anchor > orig.date) {
     // 지난 회차는 그대로 두고 전날로 끝낸 뒤, 이번 회차부터 새 시리즈를 시작한다
-    const sameRule = (patch.repeat ?? orig.repeat) === orig.repeat && isLunar({ ...orig, ...patch }) === isLunar(orig);
+    const sameRule = (patch.repeat ?? orig.repeat) === orig.repeat && isLunar({ ...orig, ...patch }) === isLunar(orig) && everyOf({ ...orig, ...patch }) === everyOf(orig);
     const count = 'repeatCount' in patch ? patch.repeatCount : orig.repeatCount;
     return {
       series: { ...orig, repeatCount: undefined, repeatUntil: shiftISO(anchor, -1) },

@@ -1,5 +1,6 @@
 import { Stack, useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
+import { NavigationBar } from 'expo-navigation-bar';
 import { StatusBar } from 'expo-status-bar';
 import { Platform } from 'react-native';
 import React, { useEffect } from 'react';
@@ -29,12 +30,13 @@ function OpenFromNotification() {
   return null;
 }
 
-export default function RootLayout() {
-  const [fontsReady, fontError] = useFonts(FONTS);
-  if (!fontsReady && !fontError) return null;
+// 스킨 색이 화면 바탕과 상태바에도 이어지도록 스토어 안에서 그린다
+function Screens() {
+  useStore();
   return (
-    <StoreProvider>
-      <StatusBar style="dark" />
+    <>
+      <StatusBar style={C.dark ? 'light' : 'dark'} />
+      {Platform.OS === 'android' && <NavigationBar style={C.dark ? 'light' : 'dark'} />}
       {Platform.OS !== 'web' && <OpenFromNotification />}
       <Stack
         screenOptions={{
@@ -51,7 +53,18 @@ export default function RootLayout() {
         <Stack.Screen name="settings" />
         <Stack.Screen name="calendars" />
         <Stack.Screen name="google-import" />
+        <Stack.Screen name="duplicates" />
       </Stack>
+    </>
+  );
+}
+
+export default function RootLayout() {
+  const [fontsReady, fontError] = useFonts(FONTS);
+  if (!fontsReady && !fontError) return null;
+  return (
+    <StoreProvider>
+      <Screens />
     </StoreProvider>
   );
 }

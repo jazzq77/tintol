@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 process.env.TZ = 'Asia/Seoul';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'tintol-data-'));
-const c = spawnSync('npx', ['tsc', 'lib/day-events.ts', 'lib/form-values.ts', 'lib/time-blocks.ts', 'lib/alarm-plan.ts', 'lib/backup-format.ts', 'lib/briefing.ts', 'lib/critters.ts', '--rootDir', '.', '--outDir', tmp,
+const c = spawnSync('npx', ['tsc', 'lib/day-events.ts', 'lib/form-values.ts', 'lib/time-blocks.ts', 'lib/alarm-plan.ts', 'lib/backup-format.ts', 'lib/briefing.ts', 'lib/critters.ts', 'lib/duplicates.ts', '--rootDir', '.', '--outDir', tmp,
   '--module', 'commonjs', '--moduleResolution', 'bundler', '--target', 'es2022', '--esModuleInterop', '--skipLibCheck', '--ignoreConfig'], { cwd: ROOT, encoding: 'utf8' });
 if (c.status !== 0) { console.error('컴파일 실패:', c.stdout || c.stderr); process.exit(1); }
 symlinkSync(join(ROOT, 'node_modules'), join(tmp, 'node_modules'));
@@ -32,7 +32,10 @@ const { applyPatch, defaultFormValues, eventToFormValues, formToEventFields, for
 const { planAlarms } = lib('alarm-plan.js');
 const { serializeBackup, parseBackup, combineBackup } = lib('backup-format.js');
 const { briefing, briefLine } = lib('briefing.js');
-const { critterAt, greetingAt } = lib('critters.js');
+const { critterAt, greetingAt, whisperAt } = lib('critters.js');
+const { findDuplicates } = lib('duplicates.js');
+const { repeatLabel } = lib('repeat.js');
+const { SKINS, EVENT_COLORS } = lib('tokens.js');
 const { loadEvents, saveEvents } = lib('event-storage.js');
 
 let fail = 0;
@@ -101,6 +104,48 @@ t('저장→수정 창→저장 왕복에서 바뀌는 것 없음', formDiffs(ev
 t('매월 31일은 31일이 있는 달만', nextOccurrence(ev({ date: '2027-01-31', repeat: '매월' }), '2027-01-31') === '2027-03-31');
 t('12월 다음 매월 회차는 다음 해 1월', nextOccurrence(ev({ repeat: '매월' }), '2026-12-24') === '2027-01-24');
 t('2월 29일 매년 반복은 다음 윤년', nextOccurrence(ev({ date: '2028-02-29', repeat: '매년' }), '2028-02-29') === '2032-02-29');
+
+// 임의선택 (몇 개월마다)
+const run = (e, n) => { const out = []; for (let c = nextOccurrence(e, '2000-01-01'); c && out.length < n; c = nextOccurrence(e, c)) out.push(c); return out.join(); };
+const m36 = ev({ date: '2026-12-30', repeat: '매월', repeatEvery: 36 });
+t('36개월마다', run(m36, 3) === '2026-12-30,2029-12-30,2032-12-30' && repeatLabel(m36) === '36개월마다 · 양력');
+t('99개월마다', run(ev({ date: '2026-12-30', repeat: '매월', repeatEvery: 99 }), 3) === '2026-12-30,2035-03-30,2043-06-30');
+t('없는 날은 말일로 맞춰 빠지는 회차가 없음', run(ev({ date: '2026-08-31', repeat: '매월', repeatEvery: 2 }), 5) === '2026-08-31,2026-10-31,2026-12-31,2027-02-28,2027-04-30');
+t('회차 사이의 달에는 나오지 않음', !isOccurrenceOn(m36, '2027-12-30') && isOccurrenceOn(m36, '2029-12-30') && eventsOn([m36], '2028-12-30').length === 0);
+t('중간 날짜에서 찾은 다음 회차', nextOccurrence(m36, '2028-05-05') === '2029-12-30' && nextOccurrence(m36, '2029-12-30') === '2032-12-30' && nextOccurrence({ ...m36, exDates: ['2029-12-30'] }, '2027-01-01') === '2032-12-30');
+t('횟수로 끝나는 몇 개월마다', withCountEnd({ ...m36, repeatCount: 3 }).repeatUntil === '2032-12-30');
+const l5 = ev({ date: '2026-12-24', repeat: '매월', repeatEvery: 5, repeatCal: 'lunar' }); // 음력 11월 16일
+t('음력 5개월마다', run(l5, 4).split(',').map((d) => lunarFull(d)).join() === '음력 11월 16일,음력 4월 16일,음력 9월 16일,음력 2월 16일' && run(l5, 4).split(',').every((d) => isOccurrenceOn(l5, d)));
+t('다음 회차 찾기와 날짜별 조회가 서로 맞음', [[2, 'solar'], [7, 'solar'], [3, 'lunar'], [12, 'lunar']].every(([repeatEvery, repeatCal]) => { const e = ev({ date: '2026-01-31', repeat: '매월', repeatEvery, repeatCal }); const days = []; for (let d = new Date('2026-01-31T12:00:00'); d.getFullYear() < 2034; d.setDate(d.getDate() + 1)) { const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; if (isOccurrenceOn(e, iso)) days.push(iso); } return days.length > 5 && run(e, days.length) === days.join(); }));
+const f36 = eventToFormValues(m36, []);
+t('약속 창을 거쳐도 간격 유지, 주기를 바꾸면 없어짐', formToEventFields(f36).repeatEvery === 36 && formToEventFields({ ...f36, repeat: '매년' }).repeatEvery === undefined && formDiffs({ ...f36, repeatEvery: 24 }, m36, []).length === 1);
+t('이번 이후 수정도 간격 유지', applyUpdate(m36, { title: 'T' }, 'THIS_AND_AFTER', 'n', '2029-12-30').splitSingle.repeatEvery === 36 && applyUpdate(m36, {}, 'THIS_ONLY', 'n', '2029-12-30').splitSingle.repeatEvery === undefined);
+
+// 다른 날짜의 10년
+const span10 = (iso) => { const d = decadeOf([], iso, '2026-12-30'); return `${d[9].year}-${d[0].year} ${d.find((y) => y.iso === iso)?.label}`; };
+t('고른 날짜의 10년', span10('2026-05-05') === '2017-2026 올해' && span10('2020-05-05') === '2017-2026 6년 전' && span10('2027-05-05') === '2018-2027 1년 뒤' && span10('2010-05-05') === '2001-2010 16년 전');
+
+// 중복 합치기
+const dup = findDuplicates([ev({ id: 'g', sourceId: 's1', memo: '구글 메모', location: '본가', reminder: '30분 전' }), ev({ id: 'a', title: ' 일정 ', reminder: '1시간 전', color: 2 }), ev({ id: 'b', start: '10:30' }), ev({ id: 'c', memo: '구글' })]);
+t('같은 약속만 묶고 직접 적은 것을 남김', dup.length === 1 && dup[0].list.map((e) => e.id).join() === 'a,c,g' && dup[0].merged.id === 'a' && dup[0].merged.color === 2);
+t('장소·메모·알림은 모아서 남김', dup[0].merged.location === '본가' && dup[0].merged.memo === '구글 메모' && dup[0].merged.reminder === '1시간 전, 30분 전' && dup[0].merged.sourceId === 's1');
+t('장소·시각·반복이 다르면 합치지 않음', findDuplicates([ev({ id: 'a', location: '서울' }), ev({ id: 'b', location: '부산' }), ev({ id: 'c', repeat: '매년' }), ev({ id: 'd', repeat: '매월', repeatEvery: 2 }), ev({ id: 'e', repeat: '매월' })]).length === 0);
+t('메모가 같거나 여러 줄이어도 한 번씩만', findDuplicates([ev({ id: 'a', memo: '가' }), ev({ id: 'b', memo: '가' }), ev({ id: 'c', memo: '나' })])[0].merged.memo === '가\n나');
+t('한쪽에서만 지운 회차는 남김', findDuplicates([ev({ id: 'a', repeat: '매일', exDates: ['2026-12-25', '2026-12-26'] }), ev({ id: 'b', repeat: '매일', exDates: ['2026-12-26'] })])[0].merged.exDates.join() === '2026-12-26');
+
+// 스킨 — 약속 색과 글자가 배경에 묻히지 않는지 (명도 대비)
+const lum = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+for (const { name, colors: p, soft } of Object.values(SKINS)) {
+  const dots = Math.min(...EVENT_COLORS.flatMap((c, i) => [contrast(c, p.bg), contrast(c, p.card), contrast(c, soft[i])]));
+  const words = Math.min(contrast(p.ink, p.bg), contrast(p.sub, p.bg), contrast(p.sub, p.memo), contrast(p.onInk, p.ink), ...soft.flatMap((c) => [contrast(p.ink, c), contrast(p.sub, c)]));
+  t(`${name} 스킨 대비: 약속 색 ${dots.toFixed(1)}, 글자 ${words.toFixed(1)}`, dots >= 2.7 && words >= 4.5);
+}
+
+// 곤충의 한마디
+const said = (h) => [...new Set(Array.from({ length: 60 }, (_, i) => whisperAt(new Date(2026, 11, 30, h), undefined, i / 60)))].sort().join();
+t('낮에는 여섯 마디, 밤 9시 이후는 세 마디', said(20) === ['안녕', '반가워', '좋은일 있을거야', '행복해', '사랑해', '잘 될거야'].sort().join() && [21, 23, 2].every((h) => said(h) === ['내꿈꿔', '잘자', '널 사랑해'].sort().join()));
+t('같은 말을 잇달아 하지 않음', Array.from({ length: 20 }, (_, i) => whisperAt(new Date(2026, 11, 30, 22), '잘자', i / 20)).every((w) => w !== '잘자'));
 
 // 반복 수정 범위
 const weekly = ev({ id: 'w', repeat: '매주', weekday: 4, exDates: ['2027-01-07', '2027-02-04'] }); // 목요일

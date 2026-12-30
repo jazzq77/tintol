@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, AppState, Easing, Pressable, StyleSheet, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { CRITTER_NAMES, Critter as Kind } from '@/lib/critters';
-import { C } from '@/lib/tokens';
+import { C, themed } from '@/lib/tokens';
 import { useReduceMotion } from '@/lib/use-reduce-motion';
 import { Text } from './text';
 
@@ -253,39 +253,39 @@ function Firefly({ glow, still }: { glow: Animated.Value; still: boolean }) {
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   space: { flex: 1, alignSelf: 'stretch', marginTop: -10, marginBottom: -6, marginHorizontal: 10, overflow: 'visible' },
   critter: { position: 'absolute', left: 0, top: 0, pointerEvents: 'none' },
   fill: { flex: 1 },
-  emoji: { textAlign: 'center', marginLeft: '-20%' },
+  emoji: { textShadowColor: C.glow, textShadowRadius: 7, textAlign: 'center', marginLeft: '-20%' },
   badge: { position: 'absolute', top: -4, right: -5, width: 12, height: 12, borderRadius: 6, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
   sayRow: { position: 'absolute', width: 240, marginTop: 4, alignItems: 'center', pointerEvents: 'none' },
-  say: { backgroundColor: C.white, borderRadius: 14, paddingVertical: 8, paddingHorizontal: 14, boxShadow: '0 6px 18px rgba(0,0,0,0.16)' },
-  sayTail: { position: 'absolute', top: -4, left: 115, width: 10, height: 10, borderRadius: 2, backgroundColor: C.white, transform: [{ rotate: '45deg' }] },
+  say: { backgroundColor: C.card, borderRadius: 14, paddingVertical: 8, paddingHorizontal: 14, boxShadow: '0 6px 18px rgba(0,0,0,0.16)' },
+  sayTail: { position: 'absolute', top: -4, left: 115, width: 10, height: 10, borderRadius: 2, backgroundColor: C.card, transform: [{ rotate: '45deg' }] },
   sayTxt: { fontSize: 14, fontWeight: '600', color: C.ink },
-  badgeTxt: { fontSize: 9, lineHeight: 11, fontWeight: '800', color: C.white },
-});
+  badgeTxt: { fontSize: 9, lineHeight: 11, fontWeight: '800', color: C.onAccent },
+}));
 
 const BROWN = '#8a5a3c';
-const o = StyleSheet.create({
+const o = themed(() => StyleSheet.create({
   ear: { position: 'absolute', top: 1, width: 8, height: 8, borderRadius: 1.5, backgroundColor: BROWN },
   body: { position: 'absolute', left: 3, right: 3, top: 3, bottom: 2, borderRadius: 12, backgroundColor: BROWN },
   belly: { position: 'absolute', left: 9, right: 9, top: 14, bottom: 3, borderRadius: 6, backgroundColor: '#eed3ae' },
   wing: { position: 'absolute', top: 13, width: 6, height: 12, borderRadius: 4, backgroundColor: '#6d432b' },
   foot: { position: 'absolute', bottom: 0, width: 4, height: 3, borderRadius: 1.5, backgroundColor: '#e8a33d' },
   eye: { position: 'absolute', top: 6, width: 10, height: 10, borderRadius: 5, backgroundColor: '#fff6df', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  pupil: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.ink },
-  glint: { position: 'absolute', top: 1, left: 1, width: 2, height: 2, borderRadius: 1, backgroundColor: C.white },
+  pupil: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#1d1c1a' },
+  glint: { position: 'absolute', top: 1, left: 1, width: 2, height: 2, borderRadius: 1, backgroundColor: '#ffffff' },
   lid: { position: 'absolute', left: 0, right: 0, top: 0, height: 10, backgroundColor: '#a87350' },
   beak: { position: 'absolute', left: 13, top: 13, width: 4, height: 5, borderRadius: 2, backgroundColor: '#e8a33d' },
-});
+}));
 
 // 왼쪽을 보는 옆모습 (22×22)
-const f = StyleSheet.create({
+const f = themed(() => StyleSheet.create({
   halo: { position: 'absolute', left: 13, top: 9, width: 7, height: 7, borderRadius: 3.5, backgroundColor: '#ffd83d', boxShadow: '0 0 10px 6px rgba(255,214,51,0.75)' },
   wing: { position: 'absolute', top: 2, width: 5, height: 11, borderRadius: 3, backgroundColor: 'rgba(150,170,190,0.55)' },
   body: { position: 'absolute', left: 5, top: 10, width: 10, height: 6, borderRadius: 3, backgroundColor: '#4a3b32' },
   head: { position: 'absolute', left: 2, top: 10, width: 5, height: 5, borderRadius: 2.5, backgroundColor: '#c65a3f' },
   tail: { position: 'absolute', left: 12, top: 10, width: 7, height: 6, borderRadius: 3, backgroundColor: '#a89a4a' },
   lit: { backgroundColor: '#ffe45c' },
-});
+}));

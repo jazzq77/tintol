@@ -7,7 +7,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/text';
 import { BottomSheet } from '@/components/components';
 import { useStore } from '@/lib/store';
-import { C } from '@/lib/tokens';
+import { C, themed } from '@/lib/tokens';
 import { fullDate } from '@/lib/date';
 import { eulReul } from '@/lib/kr';
 import { shiftISO, spanDays } from '@/lib/repeat-ops';
@@ -94,7 +94,7 @@ export default function DeleteConfirmScreen() {
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   fill: { flex: 1, backgroundColor: 'transparent' },
   sheetTitle: { fontSize: 20, fontWeight: '700', color: C.ink, marginTop: 4 },
   sheetBody: { fontSize: 14, color: C.sub, marginTop: 8, lineHeight: 20 },
@@ -124,5 +124,5 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: C.danger,
   },
-  btnDeleteTxt: { color: C.white, fontSize: 16, fontWeight: '700' },
-});
+  btnDeleteTxt: { color: C.onDanger, fontSize: 16, fontWeight: '700' },
+}));

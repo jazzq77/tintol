@@ -35,6 +35,10 @@ const swipe = async (dx, dy = 0) => { // 손가락으로 밀기
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.waitForTimeout(700);
 };
+const spin = async (which, rows) => { // 시간 칸을 rows줄만큼 굴리기
+  await page.getByLabel(which, { exact: true }).filter({ visible: true }).evaluate((el, by) => { const box = [el, ...el.querySelectorAll('*')].find((x) => x.scrollHeight > x.clientHeight + 40 && getComputedStyle(x).overflowY !== 'visible'); box.scrollTop += by * 46; }, rows);
+  await page.waitForTimeout(450);
+};
 const color = (x) => vis(x).first().evaluate((el) => getComputedStyle(el).color);
 const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('tintol:events:v1') ?? '[]'));
 const title = (x) => page.getByPlaceholder('예: 민지랑 저녁').filter({ visible: true }).fill(x);
@@ -81,10 +85,16 @@ try {
   await tap('저장');
   t('제목 없이는 저장되지 않음', (await has('제목을 입력해 주세요')) && (await stored()).length === 0);
   await title('치과 예약');
-  await page.getByLabel(/^시작 시간/).click(); await label('14시'); await label('25분');
+  await page.getByLabel(/^시작 시간/).click(); await page.waitForTimeout(300); await spin('시작 시', -5); await spin('시작 분', 5);
   await shot('02-time');
-  await tap('적용');
   t('시작을 옮기면 종료도 1시간 뒤로', (await page.getByLabel('종료 시간 오후 03:25').count()) === 1);
+  await spin('시작 시', 10);
+  t('11시를 지나 굴리면 오전으로 바뀜', (await page.getByLabel('시작 시간 오전 12:25').count()) === 1);
+  await spin('시작 시', -10); await spin('시작 분', -1); await spin('시작 분', 1);
+  t('반대로 굴리면 오후로 돌아옴', (await page.getByLabel('시작 시간 오후 02:25').count()) === 1);
+  await page.getByLabel(/^종료 시간/).click(); await page.waitForTimeout(300);
+  t('종료를 누르면 종료 시간 칸이 열림', (await page.getByLabel('종료 시', { exact: true }).count()) === 1 && (await page.getByLabel('시작 시', { exact: true }).count()) === 0);
+  await page.getByLabel(/^종료 시간/).click();
   await page.getByLabel(/^알림/).click(); await tap('30분 전'); await tap('1시간 전'); await tap('적용');
   await page.getByPlaceholder('선택').fill('시청역');
   await page.getByPlaceholder(/^준비물/).fill('보험 서류 챙기기');
@@ -112,13 +122,40 @@ try {
   // 지난 해 같은 날에 추가 → 10년 기록
   const jump = async (years) => { await page.getByLabel(/날짜로 이동$/).click(); for (let i = 0; i < Math.abs(years); i++) await label(years < 0 ? '이전 해' : '다음 해'); await label('12월 24일 선택'); await tap('적용'); };
   await jump(-6);
-  t('제목을 눌러 2020년으로 이동', (await has('2020')) && (await has('12월 24일 목요일')));
+  t('제목을 눌러 2020년으로 이동', (await has('2020')) && (await has('10년간의 12월 24일')) && (await has('목요일 · 음력 11월 10일')));
   await label('약속 추가'); await title('2020 크리스마스 이브'); await tap('저장');
   t('지난 해에 추가하면 알려줌', await has('10년간의 오늘에 추가됐어요'));
   await goToday();
   t('오늘을 누르면 지난 해 약속이 모임', (await has('2020 크리스마스 이브')) && (await has('2017–2026 · 2개 해에 약속 2개')));
   await page.waitForTimeout(900);
   await shot('04-decade');
+
+  // 다른 날짜의 10년치
+  await label('12월 25일 금요일 약속 0개');
+  t('다른 날짜를 골라도 10년치가 아래에', (await has('10년간의 12월 25일')) && (await has('2017–2026 · 0개 해에 약속 0개')) && !(await has('TODAY')));
+  await goToday();
+
+  // 임의선택: 36개월마다
+  await label('약속 추가'); await title('정기 검진'); await label('반복 임의선택');
+  await page.getByLabel('반복 개월 수').fill('36');
+  t('임의선택 안내', (await has(/36개월마다/)) && (await page.getByLabel('반복 개월 수').inputValue()) === '36');
+  await shot('05-every');
+  await page.getByLabel('반복 개월 수').fill('99'); await label('한 달 늘리기');
+  t('99개월을 넘지 않음', (await page.getByLabel('반복 개월 수').inputValue()) === '99');
+  await page.getByLabel('반복 개월 수').fill('36'); await tap('저장');
+  t('36개월마다로 저장', (await stored()).some((x) => x.title === '정기 검진' && x.repeat === '매월' && x.repeatEvery === 36));
+  await jump(3);
+  t('3년 뒤 같은 날에 표시', (await page.getByLabel('정기 검진 수정').count()) >= 2 && (await has('2020–2029 · 3개 해에 약속 4개')));
+  await label('이전');
+  t('사이의 달에는 없음', (await page.getByLabel('11월 24일 토요일 약속 0개').count()) === 1);
+  await goToday();
+
+  // 폭죽
+  await page.getByLabel('TinTol, 폭죽 터뜨리기').click(); await page.waitForTimeout(1500);
+  t('로고를 누르면 폭죽', (await page.getByTestId('fireworks').count()) === 1);
+  await shot('05-fireworks');
+  await page.waitForTimeout(3600);
+  t('폭죽이 끝나면 사라짐', (await page.getByTestId('fireworks').count()) === 0);
 
   // 음력 매년 반복
   await label('약속 추가'); await title('할머니 기일');
@@ -166,12 +203,48 @@ try {
   t('마지막으로 본 보기를 기억', await has('12월 24일 목요일'));
   await label('월 보기');
 
+  // 가끔 건네는 한마디
+  const words = ['안녕', '반가워', '좋은일 있을거야', '행복해', '사랑해', '잘 될거야', '내꿈꿔', '잘자', '널 사랑해'];
+  const said = async () => { for (const w of words) if (await has(w)) return w; return null; };
+  const heard = async () => { for (let i = 0; i < 28; i++) { await page.clock.runFor(1000); const w = await said(); if (w) return w; } return null; };
+  await reload();
+  t('가끔 한마디를 건넴', words.slice(0, 6).includes(await heard()));
+  await shot('08-whisper');
+  await page.clock.runFor(5000);
+  t('잠시 뒤 사라짐', (await said()) === null);
+  await page.clock.setSystemTime(new Date('2026-12-24T21:30:00+09:00')); await reload();
+  t('밤 9시 이후에는 잠자리 인사', words.slice(6).includes(await heard()));
+  await page.clock.setSystemTime(new Date('2026-12-24T09:41:00+09:00')); await reload();
+
+  // 중복 합치기
+  await page.evaluate(() => { const k = 'tintol:events:v1'; const all = JSON.parse(localStorage.getItem(k)); const e = all.find((x) => x.title === '치과 예약'); localStorage.setItem(k, JSON.stringify([...all, { ...e, id: 'copy1', sourceId: 'g1', memo: '구글 메모' }])); });
+  await reload(); const before = (await stored()).length;
+  await label('설정');
+  t('설정에서 겹친 일정 수를 알려줌', await has('겹쳐 등록된 일정이 1개 있어요.'));
+  await tap(/중복 일정 합치기/); await shot('09-duplicates'); await tap('겹친 일정 1개 합치기');
+  const joined = await stored();
+  t('합치면 하나만 남고 메모를 모음', joined.length === before - 1 && joined.filter((x) => x.title === '치과 예약').length === 1 && joined.find((x) => x.title === '치과 예약').memo === '보험 서류 챙기기\n구글 메모');
+  await tap('되돌리기');
+  t('되돌리면 두 개 그대로', (await stored()).length === before);
+  await tap('겹친 일정 1개 합치기'); await tap('‹ 설정');
+
+  // 배경 스킨
+  for (const [name, bg] of [['라벤더', 'rgb(244, 240, 251)'], ['벚꽃', 'rgb(253, 241, 244)'], ['블랙', 'rgb(18, 18, 19)']]) {
+    await label(`${name} 스킨`); await tap('‹ 달력');
+    t(`${name} 스킨이 달력에 적용`, await page.getByTestId('calendar').evaluate((el, c) => getComputedStyle(el).backgroundColor === c, bg));
+    await shot(`skin-${name}`);
+    await label('설정');
+  }
+  await reload();
+  t('다시 열어도 고른 스킨 유지', await page.getByTestId('calendar').evaluate((el) => getComputedStyle(el).backgroundColor === 'rgb(18, 18, 19)'));
+  await label('설정'); await shot('skin-settings'); await label('기본 스킨'); await tap('‹ 달력');
+
   // 설정
   await label('설정'); await shot('09-settings');
   await label('곤충 보이기'); await tap('‹ 달력');
   t('설정에서 곤충을 끄면 사라짐', (await page.getByLabel(/오늘 약속 듣기$/).count()) === 0);
   await label('설정'); await label('곤충 보이기');
-  t('설정 맨 아래 문구', ((await page.getByText(/^TinTol\(/).last().textContent()) ?? '').replace(/\s+/g, ' ').trim() === 'TinTol(www.ErnoAI.com) 1.1.0');
+  t('설정 맨 아래 문구', ((await page.getByText(/^TinTol\(/).last().textContent()) ?? '').replace(/\s+/g, ' ').trim() === 'TinTol(www.ErnoAI.com) 1.2.0');
   t('서버 없는 빌드에는 가입 화면이 없음', !(await has('가입하기')));
   await tap(/내 캘린더 관리/); await tap('＋ 새 캘린더'); await page.getByPlaceholder('예: 가족').fill('가족'); await tap('만들기');
   await shot('10-calendars');

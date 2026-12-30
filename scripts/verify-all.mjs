@@ -75,8 +75,8 @@ function runChild(script, args) {
 
   // ── 시나리오 8 파싱: reached_detail + 두 브라우저 TZ 모두 라벨 true ──
   const reached = /reached_detail:\s*true/.test(s8.out);
-  const nyOk = /seoul_time_label_shown \(NY browser\):\s*true/.test(s8.out);
-  const seoulOk = /seoul_time_label_shown \(Seoul browser\):\s*true/.test(s8.out);
+  const nyOk = /time_kept \(NY browser\):\s*true/.test(s8.out);
+  const seoulOk = /time_kept \(Seoul browser\):\s*true/.test(s8.out);
   const s8ok = reached && nyOk && seoulOk && s8.code === 0;
   scenario[8] = {
     pass: s8ok,

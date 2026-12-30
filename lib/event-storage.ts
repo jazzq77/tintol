@@ -4,6 +4,7 @@
 // 공유 캘린더 목록을 보고 id로 마이그레이션한다(모르는 이름 → 개인 폴백, 이벤트는 절대 폐기 안 함).
 // 웹에서는 AsyncStorage가 localStorage로 매핑됨.
 import { kv as AsyncStorage } from './kv';
+import { MAX_EVERY } from './repeat';
 import { Event, RepeatRule, SharedCalendar } from './types';
 import { PERSONAL_CAL_ID, migrateLegacyCalendarName } from './calendars';
 
@@ -45,6 +46,7 @@ export function sanitizeEvent(raw: unknown, cals: SharedCalendar[]): Event | nul
     weekday: typeof r.weekday === 'number' ? r.weekday : undefined,
     repeatUntil: typeof r.repeatUntil === 'string' ? r.repeatUntil : undefined,
     repeatCal: r.repeatCal === 'lunar' || r.repeatCal === 'solar' ? r.repeatCal : undefined,
+    repeatEvery: typeof r.repeatEvery === 'number' && r.repeatEvery >= 2 ? Math.min(MAX_EVERY, Math.floor(r.repeatEvery)) : undefined,
     repeatCount: typeof r.repeatCount === 'number' && r.repeatCount >= 1 ? Math.floor(r.repeatCount) : undefined,
     color: typeof r.color === 'number' && [0, 1, 2, 3].includes(r.color) ? r.color : undefined,
     sourceId: typeof r.sourceId === 'string' ? r.sourceId : undefined,

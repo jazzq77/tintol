@@ -2,7 +2,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, View } from 'react-native';
 import { Text } from '@/components/text';
-import { C } from './tokens';
+import { C, SkinId, applySkin } from './tokens';
+import { loadSkin, saveSkin } from './skin';
 import { applyUpdate, applyDelete, applyUndo, withCountEnd } from './repeat-ops';
 import { repeatLabel } from './repeat';
 import { todayISO } from './date';
@@ -16,6 +17,7 @@ import { mergeSnapshot } from './sync-merge';
 import { getDeviceId } from './device';
 import { loadTombstones, saveTombstones } from './tombstone-storage';
 import { Tombstone } from './types';
+import { DuplicateGroup } from './duplicates';
 import { BackupData, combineBackup } from './backup-format';
 
 interface ToastInfo {
@@ -30,6 +32,8 @@ interface StoreValue {
   addHistory(date: string, entry: HistoryEntry): void;
   clearHistory(date: string): void;
   selectedDate: string;
+  skin: SkinId;
+  setSkin(id: SkinId): void;
   toast: ToastInfo | null;
   lastDeleted: LastDeletedInfo | null;
   sharedCalendars: SharedCalendar[];
@@ -42,6 +46,7 @@ interface StoreValue {
   deleteEvent(id: string, scope?: RepeatScope, occDate?: string): void;
   undoDelete(): void;
   clearToast(): void;
+  mergeDuplicates(groups: DuplicateGroup[]): () => void; // 되돌리는 함수를 돌려준다
   importEvents(list: Omit<Event, 'id'>[]): void;
   importBackup(data: BackupData): { added: number; updated: number };
   restoreSnapshot(snap: { events: Event[]; calendars: SharedCalendar[]; histories: Record<string, HistoryEntry[]> }): void;
@@ -74,6 +79,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [selectedDate, setSelectedDate] = useState(todayISO);
   const [toast, setToast] = useState<ToastInfo | null>(null);
   const [lastDeleted, setLastDeleted] = useState<LastDeletedInfo | null>(null);
+  const [skin, setSkinId] = useState<SkinId>('classic');
   const [ready, setReady] = useState(false); // 저장된 데이터를 다 읽은 뒤에만 화면을 연다
   const [loadError, setLoadError] = useState(false);
   // AsyncStorage 하이드레이션: 마운트 후 저장된 목록 로드, 완료 전까지 저장 금지(초기 상태 덮어쓰기 방지)
@@ -84,6 +90,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     // 캘린더를 먼저 확정한 뒤 이벤트를 로드한다 (구형 데이터의 calendarId 마이그레이션에 필요)
     (async () => {
       try {
+        const savedSkin = await loadSkin();
+        applySkin(savedSkin); // 화면이 처음 그려지기 전에 색을 정한다
+        setSkinId(savedSkin);
         const cals = await loadSharedCalendars();
         const savedEvents = await loadEvents(cals);
         const savedHistories = await loadHistories();
@@ -384,6 +393,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     fireToast('restored', '약속을 되살렸어요');
   }, [fireToast, persistEvents, stamp]);
 
+  // 화면들이 스토어를 구독하므로 상태가 바뀌면 모두 새 색으로 다시 그려진다
+  const setSkin = useCallback((id: SkinId) => {
+    applySkin(id);
+    setSkinId(id);
+    saveSkin(id);
+  }, []);
+
   const clearToast = useCallback(() => setToast(null), []);
 
   // 다른 캘린더에서 가져온 일정 추가 — 지금 일정은 건드리지 않는다
@@ -397,6 +413,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
     },
     [persistEvents, stamp]
+  );
+
+  // 겹친 약속 합치기 — 하나만 남기고 나머지는 지운 것으로 기록한다
+  const mergeDuplicates = useCallback(
+    (groups: DuplicateGroup[]) => {
+      const before = groups.flatMap((g) => g.list);
+      const ids = new Set(before.map((e) => e.id));
+      const extra = groups.flatMap((g) => g.list.slice(1).map((e) => ({ id: e.id, kind: 'event' as const })));
+      const put = (items: Event[]) =>
+        setEvents((prev) => {
+          const next = sortEvents([...prev.filter((e) => !ids.has(e.id)), ...items.map(stamp)]);
+          persistEvents(next);
+          return next;
+        });
+      put(groups.map((g) => g.merged));
+      recordTombstones(extra);
+      return () => {
+        const back = new Set(extra.map((x) => x.id));
+        tombRef.current = tombRef.current.filter((t) => !(t.kind === 'event' && back.has(t.id)));
+        saveTombstones(tombRef.current);
+        put(before);
+      };
+    },
+    [persistEvents, recordTombstones, stamp]
   );
 
   // 백업 파일 가져오기 — 지금 일정은 지우지 않고 합친다. 같은 일정은 더 최근에 수정한 쪽을 남긴다.
@@ -496,6 +536,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     addHistory,
     clearHistory,
     selectedDate,
+    skin,
+    setSkin,
     toast,
     lastDeleted,
     sharedCalendars,
@@ -508,6 +550,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     deleteEvent,
     undoDelete,
     clearToast,
+    mergeDuplicates,
     importEvents,
     importBackup,
     restoreSnapshot,

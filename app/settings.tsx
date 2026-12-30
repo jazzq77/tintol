@@ -1,13 +1,14 @@
 // 설정 — 백업 파일 내보내기/가져오기, 내 캘린더. 서버를 연결한 빌드에서는 계정·서버 백업도 표시
 // 백엔드: 개발용 동기화 서버 server/index.mjs (EXPO_PUBLIC_API_URL로 주소 지정)
 // 데이터 모델은 offline-first 유지 — 백업/복원은 수동 트리거
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '@/components/text';
 import { BackHeader, HomeBar, StatusBar, Toggle } from '@/components/components';
 import { loadCritterOn, saveCritterOn } from '@/lib/critters';
+import { findDuplicates } from '@/lib/duplicates';
 import { useStore } from '@/lib/store';
-import { C } from '@/lib/tokens';
+import { C, EVENT_COLORS, SKINS, SkinId, themed } from '@/lib/tokens';
 import { HAS_SERVER, clearAuth, deleteAccount, getAuth, login, pullAll, pushAll, saveAuth, signup } from '@/lib/api';
 import { pickBackup, saveBackupToFolder, shareBackup } from '@/lib/backup';
 import Constants from 'expo-constants';
@@ -21,6 +22,7 @@ export default function SettingsScreen() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const doubled = useMemo(() => findDuplicates(store.events).reduce((n, g) => n + g.list.length - 1, 0), [store.events]);
   const [critterOn, setCritterOn] = useState(true);
 
   useEffect(() => {
@@ -132,6 +134,27 @@ export default function SettingsScreen() {
       <ScrollView contentContainerStyle={s.scroll}>
         <Text style={s.title}>설정</Text>
 
+        <Text style={s.section}>배경 스킨</Text>
+        <View style={s.skins}>
+          {(Object.keys(SKINS) as SkinId[]).map((id) => {
+            const { name, colors } = SKINS[id];
+            const on = store.skin === id;
+            return (
+              <Pressable key={id} style={s.skin} onPress={() => store.setSkin(id)} accessibilityRole="radio" aria-checked={on} accessibilityLabel={`${name} 스킨`}>
+                <View style={[s.preview, { backgroundColor: colors.bg }, on && { borderColor: C.accent, borderWidth: 3, padding: 7 }]}>
+                  <View style={[s.previewBar, { backgroundColor: colors.ink }]} />
+                  <View style={[s.previewSheet, { backgroundColor: colors.card }]}>
+                    {EVENT_COLORS.map((c) => (
+                      <View key={c} style={[s.previewDot, { backgroundColor: c }]} />
+                    ))}
+                  </View>
+                </View>
+                <Text style={[s.skinName, on && { color: C.ink, fontWeight: '700' }]}>{on ? `✓ ${name}` : name}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
         <Text style={s.section}>데이터 보관</Text>
         <View style={s.card}>
           <Text style={s.cardName}>일정 {store.events.length}개가 이 폰에 저장되어 있어요</Text>
@@ -157,6 +180,12 @@ export default function SettingsScreen() {
         <Pressable style={[s.card, { marginTop: 4 }]} onPress={() => router.push('/google-import')} accessibilityRole="button">
           <Text style={s.cardName}>구글 일정 가져오기 ›</Text>
           <Text style={s.cardMeta}>틴톨에 있는 일정은 그대로 두고, 없는 일정만 추가해요.</Text>
+        </Pressable>
+
+        <Text style={s.section}>일정 정리</Text>
+        <Pressable style={[s.card, { marginTop: 4 }]} onPress={() => router.push('/duplicates')} accessibilityRole="button">
+          <Text style={s.cardName}>중복 일정 합치기 ›</Text>
+          <Text style={s.cardMeta}>{doubled ? `겹쳐 등록된 일정이 ${doubled}개 있어요.` : '겹쳐 등록된 일정이 없어요.'}</Text>
         </Pressable>
 
         <Text style={s.section}>곤충 친구</Text>
@@ -256,7 +285,7 @@ export default function SettingsScreen() {
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   scroll: { paddingBottom: 24 },
   title: { fontSize: 30, fontWeight: '700', letterSpacing: -0.9, color: C.ink, paddingHorizontal: 22, paddingTop: 4 },
@@ -268,6 +297,13 @@ const s = StyleSheet.create({
     marginHorizontal: 20,
     marginTop: 16,
   },
+  skins: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, marginTop: 4 },
+  skin: { flex: 1, alignItems: 'center', gap: 7 },
+  preview: { alignSelf: 'stretch', height: 84, borderRadius: 14, borderWidth: 1, borderColor: C.line, padding: 9, justifyContent: 'space-between' },
+  previewBar: { width: 22, height: 6, borderRadius: 3 },
+  previewSheet: { height: 32, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly' },
+  previewDot: { width: 8, height: 8, borderRadius: 4 },
+  skinName: { fontSize: 13, lineHeight: 17, color: C.sub },
   toggleCard: { marginTop: 4, flexDirection: 'row', alignItems: 'center', gap: 14 },
   cardName: { fontSize: 16, fontWeight: '700', color: C.ink },
   cardMeta: { fontSize: 13, color: C.sub, marginTop: 4, lineHeight: 19 },
@@ -291,7 +327,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: C.ink,
   },
-  primaryTxt: { color: C.white, fontSize: 16, fontWeight: '700' },
+  primaryTxt: { color: C.onInk, fontSize: 16, fontWeight: '700' },
   ghostBtn: {
     height: 52,
     borderRadius: 14,
@@ -314,4 +350,4 @@ const s = StyleSheet.create({
   site: { textDecorationLine: 'underline' },
   note: { fontSize: 12, color: C.sub, marginTop: 4 },
   link: { fontSize: 14, fontWeight: '700', color: C.ink, textAlign: 'center', marginTop: 8 },
-});
+}));

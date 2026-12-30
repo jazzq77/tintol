@@ -4,7 +4,7 @@ import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/text';
 import { BottomSheet } from '@/components/components';
-import { C } from '@/lib/tokens';
+import { C, themed } from '@/lib/tokens';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 export default function CancelConfirmScreen() {
@@ -37,7 +37,7 @@ export default function CancelConfirmScreen() {
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   fill: { flex: 1, backgroundColor: 'transparent' },
   sheetTitle: { fontSize: 20, fontWeight: '700', color: C.ink, marginTop: 4 },
   sheetBody: { fontSize: 14, color: C.sub, marginTop: 8 },
@@ -66,5 +66,5 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: C.ink,
   },
-  btnKeepTxt: { color: C.white, fontSize: 16, fontWeight: '700' },
-});
+  btnKeepTxt: { color: C.onInk, fontSize: 16, fontWeight: '700' },
+}));

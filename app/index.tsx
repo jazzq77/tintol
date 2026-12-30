@@ -1,4 +1,4 @@
-// 주 화면 — 월·주·일 달력과 그 아래 시트(오늘이면 10년간의 같은 날, 아니면 그날의 약속)
+// 주 화면 — 월·주·일 달력과 그 아래 고른 날짜의 10년치 약속
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, AppState, LayoutChangeEvent, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -7,16 +7,17 @@ import { DayView, MonthView, WeekView } from '@/components/calendar-views';
 import { EASE, StatusBar, Toast } from '@/components/components';
 import { Critter, CritterSay } from '@/components/critter';
 import { CritterBrief } from '@/components/critter-brief';
-import { DaySheet, DecadeSheet } from '@/components/day-sheet';
+import { DecadeSheet } from '@/components/day-sheet';
+import { Fireworks } from '@/components/fireworks';
 import { PageTurn, PageTurnHandle } from '@/components/page-turn';
 import { DateSheet } from '@/components/pickers';
 import { Text } from '@/components/text';
 import { briefLine, briefing } from '@/lib/briefing';
-import { critterAt, greetingAt, loadCritterOn, takeGreeting } from '@/lib/critters';
+import { critterAt, greetingAt, loadCritterOn, takeGreeting, whisperAt, whisperDelay } from '@/lib/critters';
 import { WEEKDAYS, shiftISO, toDate, toISO, weekOf } from '@/lib/date';
 import { DayEvent } from '@/lib/day-events';
 import { useStore } from '@/lib/store';
-import { C } from '@/lib/tokens';
+import { C, themed } from '@/lib/tokens';
 import { ViewMode, loadViewMode, saveViewMode } from '@/lib/view-mode';
 
 const MODES: { key: ViewMode; label: string }[] = [
@@ -63,10 +64,14 @@ export default function CalendarScreen() {
   const sheetTop = useRef(0);
   const book = useRef<PageTurnHandle>(null);
 
+  const [party, setParty] = useState(0); // 로고를 누른 횟수 — 0이면 폭죽 없음
   const [critterOn, setCritterOn] = useState(false);
+  const [focused, setFocused] = useState(true);
   useFocusEffect(
     React.useCallback(() => {
       loadCritterOn().then(setCritterOn); // 설정에서 돌아왔을 때도 반영
+      setFocused(true);
+      return () => setFocused(false);
     }, [])
   );
   const critterSpace = useRef<React.ComponentRef<typeof View>>(null);
@@ -75,7 +80,7 @@ export default function CalendarScreen() {
   const hush = React.useCallback(() => setTalk(null), []);
 
   // 아침·점심·저녁에 처음 만나면 인사하고, 화면을 밀거나 잠시 지나면 오늘 일정 한 줄로 바뀌었다가 사라진다
-  const [say, setSay] = useState<{ text: string; greet: boolean } | null>(null);
+  const [say, setSay] = useState<{ text: string; greet: boolean; brief?: boolean } | null>(null);
   const [spot, setSpot] = useState({ x: 0, y: 0, width: 0, height: 0 }); // 곤충이 노는 자리
   const greeted = useRef('');
   useEffect(() => {
@@ -90,9 +95,26 @@ export default function CalendarScreen() {
   sayNext.current = () => (say?.greet ? afterGreeting() : setSay(null));
   useEffect(() => {
     if (!say) return;
-    const timer = setTimeout(() => sayNext.current(), 6000);
+    const timer = setTimeout(() => sayNext.current(), say.brief ? 4000 : 6000);
     return () => clearTimeout(timer);
   }, [say]);
+
+  // 아무 말도 하지 않는 동안 가끔 한마디를 건네고 사라진다
+  const lastWord = useRef<string | undefined>(undefined);
+  const quiet = critterOn && focused && !say && !talk && !jumping;
+  useEffect(() => {
+    if (!quiet) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = () => {
+      timer = setTimeout(() => {
+        if (AppState.currentState === 'background') return wait();
+        lastWord.current = whisperAt(new Date(), lastWord.current);
+        setSay({ text: lastWord.current, greet: false, brief: true });
+      }, whisperDelay(!lastWord.current));
+    };
+    wait();
+    return () => clearTimeout(timer);
+  }, [quiet]);
 
   // 저장·알림처럼 다른 화면에서 날짜가 바뀐 경우에도 그 달을 펼친다
   useEffect(() => setMonth(selected.slice(0, 7)), [selected]);
@@ -102,7 +124,7 @@ export default function CalendarScreen() {
   const select = (iso: string) => {
     store.setDate(iso);
     setMonth(iso.slice(0, 7));
-    if (iso !== today) return;
+    if (iso !== today) return setReplay((r) => ({ ...r, on: false }));
     setReplay((r) => ({ key: r.key + 1, on: true }));
     requestAnimationFrame(() => scroll.current?.scrollTo({ y: Math.max(0, sheetTop.current - 60), animated: true }));
   };
@@ -133,7 +155,6 @@ export default function CalendarScreen() {
         ? [`${sunday.getMonth() + 1}월 ${weekNo}주`, `${sunday.getFullYear()}`]
         : [`${sel.getMonth() + 1}월 ${sel.getDate()}일`, `${WEEKDAYS[sel.getDay()]} · ${sel.getFullYear()}`];
 
-  const isToday = selected === today;
   const view = { events, today, nowMin: now.getHours() * 60 + now.getMinutes(), onSelect: select, onOpen: open };
   const page = (n: number) => {
     if (mode === 'month') return <MonthView {...view} selected={selected} year={Number(monthAt(n).slice(0, 4))} month={Number(monthAt(n).slice(5))} />;
@@ -142,15 +163,17 @@ export default function CalendarScreen() {
   const pageKey = (n: number) => (mode === 'month' ? monthAt(n) : mode === 'week' ? weekOf(dateAt(n))[0] : dateAt(n));
 
   return (
-    <View style={s.root}>
+    <View style={s.root} testID="calendar">
       <StatusBar />
       {/* 화면을 밀어 올려도 한 줄은 읽을 수 있게 달력 바깥에 둔다 */}
       <View style={s.sayLayer}>{say && <CritterSay text={say.text} center={spot.x + spot.width / 2} top={spot.y + spot.height} />}</View>
       <ScrollView ref={scroll} onScroll={(e) => e.nativeEvent.contentOffset.y > 4 && afterGreeting()} scrollEventThrottle={64} showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }}>
         <View style={s.header}>
-          <Text style={s.brand}>
-            Tin<Text style={[s.brand, { color: C.accent }]}>Tol</Text>
-          </Text>
+          <Pressable onPress={() => setParty((n) => n + 1)} hitSlop={10} accessibilityRole="button" accessibilityLabel="TinTol, 폭죽 터뜨리기">
+            <Text style={s.brand}>
+              Tin<Text style={[s.brand, { color: C.accent }]}>Tol</Text>
+            </Text>
+          </Pressable>
           {critterOn && (
             <View ref={critterSpace} style={s.critterSpace} collapsable={false} onLayout={(e) => setSpot(e.nativeEvent.layout)}>
               <Critter
@@ -193,33 +216,17 @@ export default function CalendarScreen() {
 
         <PageTurn key={mode} ref={book} keyOf={pageKey} render={page} onTurn={step} onStart={afterGreeting} />
 
-        {!isToday && (
-          <View style={s.hint}>
-            <Pulse />
-            <Text style={s.hintTxt}>
-              <Text style={s.hintStrong}>오늘</Text>을 누르면 지난 10년간 오늘의 약속을 볼 수 있어요
-            </Text>
-          </View>
-        )}
-
-        {isToday || mode !== 'day' ? (
-          <View style={s.sheet} onLayout={(e: LayoutChangeEvent) => (sheetTop.current = e.nativeEvent.layout.y)}>
-            {isToday ? (
-              <DecadeSheet
-                key={replay.key}
-                events={events}
-                today={today}
-                animate={replay.on}
-                onOpen={open}
-                onJump={(top) => scroll.current?.scrollTo({ y: Math.max(0, sheetTop.current + top - 80), animated: true })}
-              />
-            ) : (
-              <DaySheet events={events} date={selected} onOpen={open} />
-            )}
-          </View>
-        ) : (
-          <View style={{ height: 110 }} />
-        )}
+        <View style={s.sheet} onLayout={(e: LayoutChangeEvent) => (sheetTop.current = e.nativeEvent.layout.y)}>
+          <DecadeSheet
+            key={replay.key}
+            events={events}
+            date={selected}
+            today={today}
+            animate={replay.on}
+            onOpen={open}
+            onJump={(top) => scroll.current?.scrollTo({ y: Math.max(0, sheetTop.current + top - 80), animated: true })}
+          />
+        </View>
       </ScrollView>
 
       <Pressable
@@ -231,6 +238,7 @@ export default function CalendarScreen() {
         <View style={[s.plus, { width: 2, height: 14 }]} />
       </Pressable>
       <Toast toast={store.toast} onUndo={store.undoDelete} onDone={store.clearToast} />
+      {party > 0 && <Fireworks key={party} onDone={() => setParty(0)} />}
       {talk && (
         <CritterBrief
           brief={brief}
@@ -286,23 +294,7 @@ function Segment({ mode, onChange }: { mode: ViewMode; onChange: (m: ViewMode) =
   );
 }
 
-function Pulse() {
-  const v = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    const loop = Animated.loop(Animated.timing(v, { toValue: 1, duration: 1800, useNativeDriver: true }));
-    loop.start();
-    return () => loop.stop();
-  }, [v]);
-  return (
-    <View style={s.pulse}>
-      <Animated.View
-        style={[s.pulse, { opacity: v.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0] }), transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [1, 3.5] }) }] }]}
-      />
-    </View>
-  );
-}
-
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 10, paddingHorizontal: 22, paddingBottom: 6 },
   brand: { fontSize: 20, fontWeight: '800', letterSpacing: -0.4, color: C.ink },
@@ -322,11 +314,7 @@ const s = StyleSheet.create({
   seg: { flexDirection: 'row', marginHorizontal: 22, marginBottom: 14, backgroundColor: C.track, borderRadius: 12, padding: 3 },
   segBtn: { flex: 1, height: 34, alignItems: 'center', justifyContent: 'center' },
   segTxt: { fontSize: 14, fontWeight: '600', color: C.sub },
-  thumb: { position: 'absolute', top: 3, bottom: 3, left: 3, backgroundColor: C.white, borderRadius: 9, boxShadow: '0 1px 3px rgba(0,0,0,0.08)' },
-  hint: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, marginHorizontal: 22 },
-  hintTxt: { flex: 1, fontSize: 12.5, color: C.sub },
-  hintStrong: { fontSize: 12.5, fontWeight: '600', color: C.ink },
-  pulse: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.accent },
+  thumb: { position: 'absolute', top: 3, bottom: 3, left: 3, backgroundColor: C.thumb, borderRadius: 9, boxShadow: '0 1px 3px rgba(0,0,0,0.08)' },
   sheet: {
     flexGrow: 1,
     minHeight: 300,
@@ -334,10 +322,10 @@ const s = StyleSheet.create({
     paddingTop: 22,
     paddingHorizontal: 22,
     paddingBottom: 120,
-    backgroundColor: C.white,
+    backgroundColor: C.card,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    boxShadow: '0 -1px 0 #e4e1da',
+    boxShadow: `0 -1px 0 ${C.line}`,
   },
   fab: {
     position: 'absolute',
@@ -350,5 +338,5 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     boxShadow: '0 10px 24px rgba(0,0,0,0.25)',
   },
-  plus: { position: 'absolute', backgroundColor: C.bg, borderRadius: 1 },
-});
+  plus: { position: 'absolute', backgroundColor: C.onInk, borderRadius: 1 },
+}));

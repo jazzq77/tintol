@@ -2,7 +2,7 @@
   "expo": {
     "name": "TinTol",
     "slug": "tintol",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -26,7 +26,7 @@
         "POST_NOTIFICATIONS",
         "USE_EXACT_ALARM"
       ],
-      "versionCode": 3,
+      "versionCode": 4,
       "allowBackup": true,
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
