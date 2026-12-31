@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 process.env.TZ = 'Asia/Seoul';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'tintol-data-'));
-const c = spawnSync('npx', ['tsc', 'lib/day-events.ts', 'lib/form-values.ts', 'lib/time-blocks.ts', 'lib/alarm-plan.ts', 'lib/backup-format.ts', 'lib/briefing.ts', 'lib/critters.ts', 'lib/duplicates.ts', '--rootDir', '.', '--outDir', tmp,
+const c = spawnSync('npx', ['tsc', 'lib/day-events.ts', 'lib/form-values.ts', 'lib/time-blocks.ts', 'lib/alarm-plan.ts', 'lib/backup-format.ts', 'lib/briefing.ts', 'lib/critters.ts', 'lib/duplicates.ts', 'lib/search.ts', '--rootDir', '.', '--outDir', tmp,
   '--module', 'commonjs', '--moduleResolution', 'bundler', '--target', 'es2022', '--esModuleInterop', '--skipLibCheck', '--ignoreConfig'], { cwd: ROOT, encoding: 'utf8' });
 if (c.status !== 0) { console.error('컴파일 실패:', c.stdout || c.stderr); process.exit(1); }
 symlinkSync(join(ROOT, 'node_modules'), join(tmp, 'node_modules'));
@@ -34,6 +34,7 @@ const { serializeBackup, parseBackup, combineBackup } = lib('backup-format.js');
 const { briefing, briefLine } = lib('briefing.js');
 const { critterAt, greetingAt, whisperAt } = lib('critters.js');
 const { findDuplicates } = lib('duplicates.js');
+const { searchEvents } = lib('search.js');
 const { repeatLabel } = lib('repeat.js');
 const { SKINS, EVENT_COLORS } = lib('tokens.js');
 const { loadEvents, saveEvents } = lib('event-storage.js');
@@ -95,8 +96,9 @@ t('여러 날 일정은 주 안에서 이어진 막대', bars.map((b) => `${b.it
 
 // 약속 창
 const fv = defaultFormValues('2026-12-23');
+t('새 약속은 오전 8시~9시', fv.start === '08:00' && fv.end === '09:00');
 t('시작을 옮기면 종료도 같은 길이로', (() => { const x = applyPatch(fv, { start: '23:30' }); return x.end === '00:30' && x.endDate === '2026-12-24'; })());
-t('종료가 시작보다 빠르면 보정', applyPatch(fv, { end: '18:00' }).end === '19:30');
+t('종료가 시작보다 빠르면 보정', applyPatch(fv, { end: '07:00' }).end === '08:30');
 const full = ev({ date: '2026-12-23', endDate: '2026-12-23', repeat: '매년', repeatCal: 'lunar', repeatCount: 7, reminder: '30분 전, 1시간 전', color: 2, location: '본가', memo: '메모' });
 t('저장→수정 창→저장 왕복에서 바뀌는 것 없음', formDiffs(eventToFormValues(full, []), full, []).length === 0 && (() => { const o = formToEventFields(eventToFormValues(full, [])); return Object.keys(o).every((k) => o[k] === undefined || o[k] === full[k]); })());
 
@@ -141,6 +143,15 @@ for (const { name, colors: p, soft } of Object.values(SKINS)) {
   const words = Math.min(contrast(p.ink, p.bg), contrast(p.sub, p.bg), contrast(p.sub, p.memo), contrast(p.onInk, p.ink), ...soft.flatMap((c) => [contrast(p.ink, c), contrast(p.sub, c)]));
   t(`${name} 스킨 대비: 약속 색 ${dots.toFixed(1)}, 글자 ${words.toFixed(1)}`, dots >= 2.7 && words >= 4.5);
 }
+
+// 전체 일정 검색
+const pool = [ev({ id: 'a', title: '치과 예약', date: '2019-03-05', location: '시청역' }), ev({ id: 'b', title: '운동', date: '2026-01-06', repeat: '매주', memo: 'Pilates 매트' }), ev({ id: 'c', title: '치과', date: '2027-02-01' }), ev({ id: 'd', title: '옛 모임', date: '2018-05-01', repeat: '매월', repeatUntil: '2018-08-01' }), ev({ id: 'e', title: '외식', date: '2026-12-31', calendarId: 'cal-1' })];
+const find = (q) => searchEvents(pool, q, '2026-12-31', [{ id: 'cal-1', name: '가족', color: '#000000' }]).map((y) => `${y.title}:${y.data.map((h) => h.key)}`).join(' ');
+t('검색어가 없으면 전체를 최근 해부터', find('') === '2027년:c,b 2026년:e 2019년:a 2018년:d' && find('  ') === find(''));
+t('제목·장소·메모·캘린더에서 찾음', find('치과') === '2027년:c 2019년:a' && find('시청') === '2019년:a' && find('pilates') === '2027년:b' && find('가족') === '2026년:e');
+t('여러 말은 모두 들어 있어야 하고 띄어쓰기는 무시', find('치과 시청') === '2019년:a' && find('치과예약') === '2019년:a' && find('치과 부산') === '' && find('예약시청') === '');
+t('날짜로도 찾음', find('2019년') === '2019년:a' && find('3월 5일') === '2019년:a' && find('2027-02-01') === '2027년:c');
+t('반복 일정은 가까운 회차, 끝났으면 첫 회차', searchEvents(pool, '운동', '2026-12-31')[0].data[0].occ === '2027-01-05' && searchEvents(pool, '옛', '2026-12-31')[0].data[0].occ === '2018-05-01');
 
 // 곤충의 한마디
 const said = (h) => [...new Set(Array.from({ length: 60 }, (_, i) => whisperAt(new Date(2026, 11, 30, h), undefined, i / 60)))].sort().join();

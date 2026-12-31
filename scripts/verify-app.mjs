@@ -81,11 +81,11 @@ try {
   t('바깥을 누르면 말풍선이 닫힘', !(await has('오늘은 약속이 없어요')));
 
   await label('약속 추가');
-  t('새 약속 창: 고른 날짜, 저녁 7~8시', (await page.getByLabel('시작 날짜 2026. 12. 24.').count()) === 1 && (await page.getByLabel('종료 시간 오후 08:00').count()) === 1);
+  t('새 약속 창: 고른 날짜, 오전 8~9시', (await page.getByLabel('시작 날짜 2026. 12. 24.').count()) === 1 && (await page.getByLabel('종료 시간 오전 09:00').count()) === 1);
   await tap('저장');
   t('제목 없이는 저장되지 않음', (await has('제목을 입력해 주세요')) && (await stored()).length === 0);
   await title('치과 예약');
-  await page.getByLabel(/^시작 시간/).click(); await page.waitForTimeout(300); await spin('시작 시', -5); await spin('시작 분', 5);
+  await page.getByLabel(/^시작 시간/).click(); await page.waitForTimeout(300); await spin('시작 시', 6); await spin('시작 분', 5);
   await shot('02-time');
   t('시작을 옮기면 종료도 1시간 뒤로', (await page.getByLabel('종료 시간 오후 03:25').count()) === 1);
   await spin('시작 시', 10);
@@ -134,6 +134,21 @@ try {
   await label('12월 25일 금요일 약속 0개');
   t('다른 날짜를 골라도 10년치가 아래에', (await has('10년간의 12월 25일')) && (await has('2017–2026 · 0개 해에 약속 0개')) && !(await has('TODAY')));
   await goToday();
+
+  // 전체 일정 검색
+  await label('전체 일정 검색');
+  t("'10년간의'를 누르면 검색창이 열리고 전체가 보임", (await has('전체 일정 2개')) && (await has('2020년')) && (await page.getByLabel('일정 검색', { exact: true }).evaluate((el) => el === document.activeElement)));
+  await page.getByLabel('일정 검색', { exact: true }).fill('시청'); await page.waitForTimeout(200);
+  t('장소로 찾음', (await has('찾은 일정 1개')) && (await page.getByLabel('치과 예약 열기').count()) === 1 && (await page.getByLabel('2020 크리스마스 이브 열기').count()) === 0);
+  await shot('04-search');
+  await label('치과 예약 열기');
+  t('검색 결과를 누르면 약속이 열림', (await page.getByLabel('시작 날짜 2026. 12. 24.').count()) === 1);
+  await tap('취소');
+  t('닫으면 검색 결과로 돌아옴', await has('찾은 일정 1개'));
+  await page.getByLabel('일정 검색', { exact: true }).fill('없는말'); await page.waitForTimeout(200);
+  t('없으면 안내', await has('찾는 일정이 없어요'));
+  await label('검색어 지우기'); t('지우면 다시 전체', await has('전체 일정 2개'));
+  await tap('‹ 달력');
 
   // 임의선택: 36개월마다
   await label('약속 추가'); await title('정기 검진'); await label('반복 임의선택');

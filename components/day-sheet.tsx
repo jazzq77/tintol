@@ -46,7 +46,7 @@ function EventRow({ d, last, compact, onPress }: { d: DayEvent; last: boolean; c
 }
 
 // animate: 오늘을 새로 눌렀을 때만 막대와 목록이 차오르는 효과를 보여준다
-export function DecadeSheet({ events, date, today, animate, onOpen, onJump }: { events: Event[]; date: string; today: string; animate: boolean; onOpen: (d: DayEvent) => void; onJump: (y: number) => void }) {
+export function DecadeSheet({ events, date, today, animate, onOpen, onJump, onSearch }: { onSearch: () => void; events: Event[]; date: string; today: string; animate: boolean; onOpen: (d: DayEvent) => void; onJump: (y: number) => void }) {
   const years = useMemo(() => decadeOf(events, date, today), [events, date, today]);
   const tops = useRef<Record<number, number>>({});
   const total = years.reduce((n, y) => n + y.events.length, 0);
@@ -56,14 +56,17 @@ export function DecadeSheet({ events, date, today, animate, onOpen, onJump }: { 
   return (
     <>
       <View style={s.head}>
-        <View style={{ flex: 1 }}>
-          <Text style={s.sheetTitle}>
-            10년간의 {m}월 {d}일
-          </Text>
+        <Pressable style={({ pressed }) => [{ flex: 1 }, pressed && { opacity: 0.6 }]} onPress={onSearch} hitSlop={8} accessibilityRole="button" accessibilityLabel="전체 일정 검색">
+          <View style={s.titleRow}>
+            <Text style={s.sheetTitle}>
+              10년간의 {m}월 {d}일
+            </Text>
+            <Text style={s.glass}>🔍</Text>
+          </View>
           <Text style={s.sheetSub}>
             {years[years.length - 1].year}–{years[0].year} · {filled}개 해에 약속 {total}개
           </Text>
-        </View>
+        </Pressable>
         {date === today ? (
           <View style={s.badge}>
             <Text style={s.badgeTxt}>TODAY</Text>
@@ -129,6 +132,8 @@ function YearRow({ y, index, picked, animate, onOpen, onTop }: { y: YearDay; ind
 const s = themed(() => StyleSheet.create({
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 16 },
   sheetTitle: { fontSize: 20, lineHeight: 24, fontWeight: '700', letterSpacing: -0.4, color: C.ink },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  glass: { fontSize: 14 },
   sheetSub: { fontSize: 13, lineHeight: 16, color: C.sub, marginTop: 4 },
   badge: { paddingVertical: 4, paddingHorizontal: 9, borderRadius: 20, backgroundColor: C.ink },
   lunar: { fontSize: 12.5, lineHeight: 16, color: C.sub },

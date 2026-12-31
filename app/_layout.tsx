@@ -54,6 +54,7 @@ function Screens() {
         <Stack.Screen name="calendars" />
         <Stack.Screen name="google-import" />
         <Stack.Screen name="duplicates" />
+        <Stack.Screen name="search" />
       </Stack>
     </>
   );

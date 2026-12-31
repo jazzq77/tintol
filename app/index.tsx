@@ -224,6 +224,7 @@ export default function CalendarScreen() {
             today={today}
             animate={replay.on}
             onOpen={open}
+            onSearch={() => router.push('/search')}
             onJump={(top) => scroll.current?.scrollTo({ y: Math.max(0, sheetTop.current + top - 80), animated: true })}
           />
         </View>
