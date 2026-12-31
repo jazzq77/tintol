@@ -98,7 +98,7 @@ npx eas-cli build --platform all --profile production
 "runtimeVersion": { "policy": "appVersion" }
 ```
 
-`app.json`의 `expo.version`(현재 `1.0.0`)이 오르면 runtimeVersion이 자동으로 따라 오릅니다. runtimeVersion은 `updates` 아래가 아니라 `expo` 최상위(플랫폼별 오버라이드는 `ios.runtimeVersion`/`android.runtimeVersion`)에 위치합니다.
+`app.json`의 `expo.version`(현재 `1.3.0`)이 오르면 runtimeVersion이 자동으로 따라 오릅니다. runtimeVersion은 `updates` 아래가 아니라 `expo` 최상위(플랫폼별 오버라이드는 `ios.runtimeVersion`/`android.runtimeVersion`)에 위치합니다.
 
 ### 네이티브 변경 vs OTA 경계
 

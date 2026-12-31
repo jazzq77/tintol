@@ -1,5 +1,9 @@
 {
-  "CFBundleDisplayName": "틴톨",
-  "CFBundleName": "틴톨",
-  "app_name": "틴톨"
+  "ios": {
+    "CFBundleDisplayName": "틴톨",
+    "CFBundleName": "틴톨"
+  },
+  "android": {
+    "app_name": "틴톨"
+  }
 }

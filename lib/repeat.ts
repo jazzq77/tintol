@@ -1,15 +1,11 @@
-// 반복 요약 라벨 — 매주+요일/종료 조건을 사람이 읽는 문장으로 (예: 매주 월요일 · 2027.01.31까지)
-import { WEEKDAYS } from './date';
-import { RepeatRule } from './types';
+// 반복 라벨 — 목록 옆 표시(매년 · 음력)와 저장 알림에 사용
+import { Event } from './types';
 
-export function repeatSummary(repeat: RepeatRule, weekday?: number, repeatUntil?: string): string {
-  if (repeat === '없음') return '없음';
-  let base: string = repeat;
-  if (repeat === '매주' && weekday !== undefined) base = `매주 ${WEEKDAYS[weekday]}요일`;
-  if (repeatUntil) base += ` · ${repeatUntil.replaceAll('-', '.')}까지`;
-  return base;
-}
+export const MAX_EVERY = 99; // 임의선택에서 고를 수 있는 가장 긴 간격(개월)
 
-export function repeatLabel(ev: { repeat: RepeatRule; weekday?: number; repeatUntil?: string }): string {
-  return repeatSummary(ev.repeat, ev.weekday, ev.repeatUntil);
+export function repeatLabel(ev: Pick<Event, 'repeat' | 'repeatCal' | 'repeatEvery'>): string {
+  if (ev.repeat === '없음') return '';
+  if (ev.repeat === '매일') return '매일';
+  const every = ev.repeat === '매월' && (ev.repeatEvery ?? 1) > 1 ? `${ev.repeatEvery}개월마다` : '';
+  return `${every || (ev.repeat === '매주 월요일' ? '매주' : ev.repeat)} · ${ev.repeatCal === 'lunar' ? '음력' : '양력'}`;
 }
