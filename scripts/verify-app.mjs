@@ -22,7 +22,7 @@ let fail = 0;
 const t = (name, ok) => { console.log((ok ? 'PASS ' : 'FAIL ') + name); if (!ok) fail++; };
 const vis = (x) => (typeof x === 'string' ? page.getByText(x, { exact: true }) : page.getByText(x)).filter({ visible: true });
 const tap = async (x) => { await vis(x).last().click(); await page.waitForTimeout(500); };
-const label = async (x) => { await page.getByLabel(x, { exact: true }).filter({ visible: true }).last().click(); await page.waitForTimeout(650); }; // 책장이 다 넘어갈 때까지
+const label = async (x) => { await page.getByLabel(x, { exact: true }).filter({ visible: true }).last().click(); await page.waitForTimeout(/^(이전|다음)$/.test(x) ? 1000 : 650); }; // 책장이 다 넘어갈 때까지
 const block = async (x) => (await page.getByLabel(`${x} 수정`, { exact: true }).filter({ visible: true }).count()) > 0; // 시간표·목록의 약속
 const has = async (x) => (await vis(x).count()) > 0;
 const goToday = async () => { await vis('오늘').first().click(); await page.waitForTimeout(500); }; // 안내 문장이 아니라 오른쪽 위 버튼
@@ -259,7 +259,7 @@ try {
   await label('곤충 보이기'); await tap('‹ 달력');
   t('설정에서 곤충을 끄면 사라짐', (await page.getByLabel(/오늘 약속 듣기$/).count()) === 0);
   await label('설정'); await label('곤충 보이기');
-  t('설정 맨 아래 문구', ((await page.getByText(/^TinTol\(/).last().textContent()) ?? '').replace(/\s+/g, ' ').trim() === 'TinTol(www.ErnoAI.com) 1.2.0');
+  t('설정 맨 아래 문구', ((await page.getByText(/^TinTol\(/).last().textContent()) ?? '').replace(/\s+/g, ' ').trim() === 'TinTol(www.ErnoAI.com) 1.3.0');
   t('서버 없는 빌드에는 가입 화면이 없음', !(await has('가입하기')));
   await tap(/내 캘린더 관리/); await tap('＋ 새 캘린더'); await page.getByPlaceholder('예: 가족').fill('가족'); await tap('만들기');
   await shot('10-calendars');
