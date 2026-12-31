@@ -1,6 +1,6 @@
 // 전체 일정 검색 — 달력 아래 '10년간의 …' 제목을 누르면 열린다
 import React, { useMemo, useState } from 'react';
-import { Platform, Pressable, SectionList, StyleSheet, View } from 'react-native';
+import { Keyboard, Platform, Pressable, SectionList, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { BackHeader, HomeBar, StatusBar } from '@/components/components';
 import { Text, TextInput } from '@/components/text';
@@ -18,7 +18,10 @@ export default function SearchScreen() {
   const years = useMemo(() => searchEvents(events, query, todayISO(), sharedCalendars), [events, query, sharedCalendars]);
   const count = years.reduce((n, y) => n + y.data.length, 0);
   const typed = !!query.trim();
-  const open = (h: SearchHit) => router.push({ pathname: '/edit/[id]', params: { id: h.event.id, ...(h.occ ? { occ: h.occ } : {}) } });
+  const open = (h: SearchHit) => {
+    Keyboard.dismiss();
+    router.push({ pathname: '/edit/[id]', params: { id: h.event.id, ...(h.occ ? { occ: h.occ } : {}) } });
+  };
 
   return (
     <View style={s.root}>
